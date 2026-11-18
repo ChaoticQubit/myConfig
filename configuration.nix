@@ -73,6 +73,7 @@
       "ffmpeg"
       "ollama"
       "shellcheck"
+      "elan-init"
       "go"
       "delve"
       "uv"
