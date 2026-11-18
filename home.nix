@@ -203,6 +203,7 @@ in
     initContent = ''
       bindkey '^f' autosuggest-accept
       export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
+      export PATH="$PATH:$HOME/.kiri/bin"
 
       commit() {
 	git commit -m "$*"
