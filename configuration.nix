@@ -41,11 +41,13 @@
       "entireio/tap/entire"
       "codex"
       "orbstack"
+      "libracoder/kiri/kiri"
     ];
 
     taps = [
       "hashicorp/tap"
       "entireio/tap"
+      "libracoder/kiri"
     ];
 
     brews = [
