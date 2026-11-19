@@ -73,79 +73,19 @@ tiger-style vs ponytail conflict (assertion-density floor, zero tech debt) -> **
 - `superpowers:writing-plans` -> written plan on top of the gate-4 synthesis. Encodes trunk-based / feature-flag / test / review decisions, not just feature steps.
 - Implement via `superpowers:executing-plans` / `subagent-driven-development`. TDD per `superpowers:test-driven-development`.
 - Bugs -> `superpowers:systematic-debugging` before proposing fixes.
-- software-practices stays active through implementation: land trunk-based, flag incomplete work, test per testing sub-skill, review per code-review before merge.
+- software-practices stays active through implementation: land trunk-based, flag incomplete work, test per testing sub-skill, review per gate 6 before merge.
 
-## 6. Review - code review and one security review, in parallel, twice at most
+## 6. Review - two reviews per change: CodeRabbit and security-audit
 
-After gate 5, before any push or PR, run exactly two review tracks: normal code review and
-Codex Security with DeepSec evidence. DeepSec collects candidates and supplies existing
-findings; Codex Security owns security discovery, validation, coverage, and the final report.
-Do not add a separate DeepSec AI review or a third Codex Security pass. This experimental
-default replaces the older DeepSec-plus-Codex-Security review split.
+Owner rule 2026-11-19. After gate 5, and only once every test for that change passes, run exactly two reviews on the change's frozen base..head diff:
 
-1. **Freeze the target.** Record the repository, base SHA, head SHA, and authorized scope.
-   Nothing is edited while either reviewer runs. Both tracks must review the same source.
-   Committed-diff scans require a clean checkout at the frozen head; use an isolated worktree
-   when the working checkout is dirty. Never stash or discard unrelated user changes for a scan.
-2. **Prepare the DeepSec evidence without discarding history.** Before refreshing scanner state,
-   snapshot the existing project candidate records, findings, analysis history, and run metadata
-   into a dedicated evidence directory outside the target checkout. Export all findings with
-   `deepsec export --project-id <project-id> --format json --include-resolved --out <evidence>/findings-before.json`.
-   Do not filter by severity, date, agent, or true-positive status. Confirm the project ID/root.
-   Run deterministic discovery with `deepsec scan --project-id <project-id> --root <frozen-checkout>`
-   from the existing DeepSec workspace, then snapshot the refreshed candidates separately.
-   `export` exports findings, not every raw candidate: preserve both sources. No fresh
-   `deepsec process` or AI revalidation pass. If setup or artifacts are unavailable, report
-   the gap; do not silently call the combined workflow complete or install anything.
-3. **Run both tracks against the frozen target in parallel.**
-   - **Code review:** built-in `/code-review`, or the host's normal code-review capability.
-   - **Security:** Codex Security, with Daybreak Blue (`gpt-daybreak-blue-latest`), `xhigh`
-     effort, and ChatGPT authentication. Use `codex-security:security-diff-scan` for changes
-     or `codex-security:security-scan` for an explicitly requested repository/path audit.
-     Read `~/myConfig/dotfiles/agents/security-review-prompt.md` and supply the entire evidence
-     directory as scan context. A desktop scan uses the selected host model: confirm the
-     actual model rather than assuming this instruction switches it. The installed CLI
-     can select it explicitly using the command below. These are alternative launch paths,
-     not two scans. DeepSec's Codex adapter disables plugins; `--agent codex` alone is not
-     Codex Security integration. If model/auth access fails, report it without silently
-     falling back to Claude, another model, or API-key billing.
-4. **Account for every input.** Keep immutable raw evidence and a manifest with source IDs,
-   source revision/run when available, hashes, and counts. Codex Security must examine every
-   handed-off finding and candidate and record confirmed, refuted, duplicate, already-fixed,
-   or deferred with evidence. Duplicates retain their source IDs and link to the survivor.
-   Stale or out-of-scope items remain explicit deferred entries; do not silently expand a
-   diff review into a full audit. Review the authorized source independently of matcher hits.
-   Missing inputs or incomplete dispositions mean partial coverage, not a clean result.
-5. **Merge both reports into one triage list.** Resolve contradictions by inspecting the code
-   once. Fix critical/high findings and any genuine security or data-loss defect regardless
-   of label. Medium/low/style suggestions do not otherwise block merge. A critical/high
-   design error restarts gate 3; other fixes are patched in place or filed.
-6. **One confirm round at most**, only after substantial fixes. Review the new frozen target
-   for regressions from those fixes. Two rounds is the ceiling. A third only for an open
-   critical/high. Medium/low still open after round two go to the backlog and the branch merges.
-7. **Retain evidence and measure the experiment.** Record scan ID, actual model, target SHAs,
-   evidence manifest, input/disposition counts, validated findings by source, independent
-   Codex Security discoveries, coverage gaps, elapsed time, and usage/cost when reported.
-   A successful exit or empty findings list alone does not prove a completed review: check
-   the scan manifest, coverage, final report, and evidence ledger. Record IDs on the ticket,
-   batch deferred work into the backlog, then raise the PR. Compare results with prior
-   reviewed baselines where available; do not run extra reviews solely to manufacture a
-   comparison or claim improved security before evidence exists.
+1. **CodeRabbit** - the CodeRabbit CLI on the committed diff (`coderabbit review --agent --committed --base-commit <base> --dir <worktree>`), or the CodeRabbit GitHub app on a PR small enough for it to review (the free plan skips a PR over 100 files).
+2. **Security** - the `security-audit` skill in focused mode on the same diff.
 
-CLI launch for a committed diff, with shell variables set to the verified target and evidence paths:
-
-```sh
-codex-security scan "$review_repo" --diff "$review_base_sha" --head "$review_head_sha" \
-  --auth chatgpt --model gpt-daybreak-blue-latest --effort xhigh \
-  --knowledge-base "$review_evidence_dir" \
-  --scan-prompt-file "$HOME/myConfig/dotfiles/agents/security-review-prompt.md" \
-  --output-dir "$review_output_dir"
-```
-
-Use a fresh output directory outside the checkout. Add `--dry-run` to verify local input
-resolution without starting a review; it does not verify authentication or live inference.
-For full repository/path audits omit `--diff`/`--head` and explicitly select the authorized
-scope. Do not use Deep mode for routine diffs. Preserve project-specific manual-test gates.
+- No other review: no DeepSec, no Codex Security, no Claude Code `/code-review` track, no third reader.
+- **Findings.** Critical/urgent and high are fixed in the same build. After such a fix, only the review that raised it re-checks that fix, once. Medium and low go to the backlog for the next patch release; the change merges.
+- **Tool missing** (CLI absent, rate limit, auth) -> report the gap to the owner; never substitute another reviewer or call the change reviewed.
+- Nothing is edited while a review runs. Record each review's ID or output file on the ticket.
 
 ## 7. Update graph
 
@@ -162,23 +102,31 @@ Issues small and vertical, written from the problem not the task. One issue = on
 
 # Sprint loop - one leader, parallel worker and reviewer agents
 
-Applies whenever a leader runs several agents in parallel. A short loop per merge batch, not one long loop ending at the release gate.
+Applies whenever a leader runs several agents in parallel. A short loop per change, landing in a daily dev release (see Releases and versions).
 
-Tools in `~/myConfig/dotfiles/agents/workflow/`: `dispatch.sh` (route DONE), `int-gate.sh` (batch check), `measure-day.sh` (numbers), `watch_events.py` (status events), `st.sh` (status line). Each needs `WORKFLOW_ROOT` set to the sprint folder; tests sit beside each tool.
+Tools in `~/myConfig/dotfiles/agents/workflow/`: `dispatch.sh` (route DONE), `measure-day.sh` (numbers), `watch_events.py` (status events), `st.sh` (status line). Each needs `WORKFLOW_ROOT` set to the sprint folder; tests sit beside each tool.
 
 1. **Slices.** Independent slices (no shared files or functions) spread across workers. A slice that needs another slice's unmerged code stays with that slice's worker, queued after it. Moving a commit, branch or finding between integration lines is the leader's call, logged with the reason.
 2. **DONE.** Worker posts one DONE line: branch, base..tip, verdict word (VERIFIED, NOT VERIFIED, or INCONCLUSIVE = written, not run), the DONE file. No verdict word = not done. Format check on touched files before DONE.
-3. **Route by rule.** A dispatcher maps each DONE to a free code reviewer and a free security reviewer from a fixed table and tells both at once. No DONE waits on the leader's attention. The leader alone handles critical/high/medium findings, conflicts, questions, merges, round 3 and owner asks. A new router runs dry against the ledger before it goes live.
-4. **Review depth by risk.** Risk classes: sign-in and accounts, sandbox and permissions, durable writes, delete and reset, landing and publish, recovery. Both tracks are the default. Code track only when the leader confirms all three, logged: outside every class, diff is docs, copy, tests or a pure refactor, and the line-end security scan covers it.
-5. **Round cap.** Two rounds per branch (r1, one confirm). Round 3 only for an open critical/high. Medium/low open after round 2 go to the backlog with branch, tip and findings file; the branch merges.
-6. **Work in flight sized to review.** More than two branches waiting per reviewer pair -> the next free worker verifies (reads waiting DONE files and red rows, prepares folds) instead of starting new code.
-7. **Batch check per merge batch.** After each merge batch on the integration branch, one run: check and lint on all targets, unit tests of every touched package, every changed test file. Red -> bisect the batch in a scratch worktree, revert the one bad merge there to confirm, fix on its branch. The shared branch never moves for this.
-8. **Effort by role.** xhigh for planning, research, security review and hard bugs. high for implementers, code reviewers and the gate. medium for mechanical rows. Unassigned role -> xhigh. Each agent starts at its role's effort, so a usage limit stops part of the sprint, not all of it.
-9. **Usage.** The real meter is `/usage`: read it twice, 10 minutes apart, for the rate, and size live sessions to it. Never trust a token estimate. Read the plan terms before relying on a second account.
-10. **Measure each workflow change.** Name its number and baseline before it goes live (gate minutes, DONE-to-merge time, rounds, tokens and findings per merged branch, limit stops). Compare against a day of the same kind; one day is a sample of one. Keep or drop on the number.
-11. **Guards over prose.** A rule broken twice becomes a check that fails on the real past mistake. Keep a list of which rules are guarded and which are prose only.
-12. **Not used:** a hosted merge queue (paid minutes, a reported silent revert; the local merge train plus the batch check does the job), agent teams or hidden subagents for implementation or review (tokens grow per agent, work invisible; parallel work = visible sessions, one per worktree), an AI review bot as a third review track, one build output directory shared across worktrees (stale binaries), a model router for now, a new spec layer on top of a short per-slice contract.
-13. **Rust projects:** trial cargo-nextest next to cargo test on one gate head; `cargo build --timings` before any build-speed change; `cargo-mutants --in-diff` on risk-class rows once the batch check runs.
+3. **Route by rule.** A dispatcher hands each DONE to the two gate-6 reviews at once: one CodeRabbit run and one free security-audit reviewer. No DONE waits on the leader's attention. The leader alone handles critical/high findings, conflicts, questions, merges and owner asks. A new router runs dry against the ledger before it goes live.
+4. **Tests per change.** Only the tests for that change run, here or on the farm, until all of them pass; code or tests are fixed until they do. No whole-suite gate and no batch check per merge batch (owner 2026-11-19).
+5. **Findings.** Critical/high are fixed in the same build and re-checked once by the review that raised them. Medium/low go to the backlog with branch, tip and findings file, for the next patch release; the branch merges.
+6. **Effort by role.** xhigh for planning, research, security review and hard bugs. high for implementers. medium for mechanical rows. Unassigned role -> xhigh. Each agent starts at its role's effort, so a usage limit stops part of the sprint, not all of it.
+7. **Usage.** The real meter is `/usage`: read it twice, 10 minutes apart, for the rate, and size live sessions to it. Never trust a token estimate. Read the plan terms before relying on a second account.
+8. **Measure each workflow change.** Name its number and baseline before it goes live (gate minutes, DONE-to-merge time, rounds, tokens and findings per merged branch, limit stops). Compare against a day of the same kind; one day is a sample of one. Keep or drop on the number.
+9. **Guards over prose.** A rule broken twice becomes a check that fails on the real past mistake. Keep a list of which rules are guarded and which are prose only.
+10. **Not used:** a hosted merge queue (paid minutes, a reported silent revert; the local merge train does the job), agent teams or hidden subagents for implementation or review (tokens grow per agent, work invisible; parallel work = visible sessions, one per worktree), a third review track of any kind, one build output directory shared across worktrees (stale binaries), a model router for now, a new spec layer on top of a short per-slice contract.
+11. **Rust projects:** trial cargo-nextest next to cargo test on one gate head; `cargo build --timings` before any build-speed change; `cargo-mutants --in-diff` on a change's own rows.
+
+# Releases and versions
+
+Owner rule 2026-11-19.
+
+- **One dev release every day.** Two days at most, and only when the owner says so. A release ships what is merged, tested per change and reviewed per gate 6 that day. The owner's word per tag stays.
+- **Version = major.minor.patch.**
+  - **Major** only for the versioning milestones V1, V2, V3, V4 (1.0.0, 2.0.0, 3.0.0, ...).
+  - **Minor** for a new feature or addition. Ceiling 25: past 25, the remaining tasks move to the next major.
+  - **Patch** for fixes, security findings and backlog medium/low items. Ceiling 50: past 50, the remaining work moves to a minor bump.
 
 # Engineering priorities
 
@@ -194,6 +142,7 @@ Ranked. Lower never wins a tradeoff against higher.
    - **Smoke** - infra/API health only: real system up, reachable, functioning. Not every code path. No mocking.
 
    Mocking = unit-test-only last resort. Integration, e2e, smoke mock nothing.
+   - **What runs per change** - only the tests for that change, until green (gate 6, sprint rule 4). Writing all four kinds still applies.
    - **CI security scan** - nuclei in the PR pipeline alongside the other suites, not nightly. Scans a running instance -> PR stack must be booted. Severity-gated medium/high/critical so template noise does not fail the build. Dynamic complement to gate 6, not a replacement.
 
 # Global agent instructions
