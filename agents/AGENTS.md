@@ -86,6 +86,8 @@ Owner rule 2026-11-19. After gate 5, and only once every test for that change pa
 - **Findings.** Critical/urgent and high are fixed in the same build. After such a fix, only the review that raised it re-checks that fix, once. Medium and low go to the backlog for the next patch release; the change merges.
 - **Tool missing** (CLI absent, rate limit, auth) -> report the gap to the owner; never substitute another reviewer or call the change reviewed.
 - Nothing is edited while a review runs. Record each review's ID or output file on the ticket.
+- **Keep tests current.** When a test fails, first check that the test still states the intended behaviour; a stale test is fixed first, with priority in the fix build, so a red always points at the application.
+- **Then the PR.** Once the change's tests pass, both reviews are done and every critical/high finding is fixed with its tests green, raise the PR. The full suite runs only there, on GitHub-hosted runners, never on the local Mac. Each failing test gets a severity: critical/high are fixed and pushed to the same PR, and the full suite runs again; medium/low go to the backlog for the next release.
 
 ## 7. Update graph
 
@@ -109,7 +111,7 @@ Tools in `~/myConfig/dotfiles/agents/workflow/`: `dispatch.sh` (route DONE), `me
 1. **Slices.** Independent slices (no shared files or functions) spread across workers. A slice that needs another slice's unmerged code stays with that slice's worker, queued after it. Moving a commit, branch or finding between integration lines is the leader's call, logged with the reason.
 2. **DONE.** Worker posts one DONE line: branch, base..tip, verdict word (VERIFIED, NOT VERIFIED, or INCONCLUSIVE = written, not run), the DONE file. No verdict word = not done. Format check on touched files before DONE.
 3. **Route by rule.** A dispatcher hands each DONE to the two gate-6 reviews at once: one CodeRabbit run and one free security-audit reviewer. No DONE waits on the leader's attention. The leader alone handles critical/high findings, conflicts, questions, merges and owner asks. A new router runs dry against the ledger before it goes live.
-4. **Tests per change.** Only the tests for that change run, here or on the farm, until all of them pass; code or tests are fixed until they do. No whole-suite gate and no batch check per merge batch (owner 2026-11-19).
+4. **Tests per change.** Only the tests for that change run, here or on the farm, until all of them pass; code or tests are fixed until they do. The full suite runs only on the PR, on GitHub-hosted runners (gate 6). No batch check per merge batch (owner 2026-11-19).
 5. **Findings.** Critical/high are fixed in the same build and re-checked once by the review that raised them. Medium/low go to the backlog with branch, tip and findings file, for the next patch release; the branch merges.
 6. **Effort by role.** xhigh for planning, research, security review and hard bugs. high for implementers. medium for mechanical rows. Unassigned role -> xhigh. Each agent starts at its role's effort, so a usage limit stops part of the sprint, not all of it.
 7. **Usage.** The real meter is `/usage`: read it twice, 10 minutes apart, for the rate, and size live sessions to it. Never trust a token estimate. Read the plan terms before relying on a second account.
@@ -142,7 +144,7 @@ Ranked. Lower never wins a tradeoff against higher.
    - **Smoke** - infra/API health only: real system up, reachable, functioning. Not every code path. No mocking.
 
    Mocking = unit-test-only last resort. Integration, e2e, smoke mock nothing.
-   - **What runs per change** - only the tests for that change, until green (gate 6, sprint rule 4). Writing all four kinds still applies.
+   - **What runs where** - per change only that change's tests, until green; the full suite only on the PR, on GitHub-hosted runners (gate 6, sprint rule 4). Writing all four kinds still applies.
    - **CI security scan** - nuclei in the PR pipeline alongside the other suites, not nightly. Scans a running instance -> PR stack must be booted. Severity-gated medium/high/critical so template noise does not fail the build. Dynamic complement to gate 6, not a replacement.
 
 # Global agent instructions
