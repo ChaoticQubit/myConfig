@@ -112,6 +112,8 @@ Issues small and vertical, written from the problem not the task. One issue = on
 
 Applies whenever a leader runs several agents in parallel. A short loop per change, landing in a daily dev release (see Releases and versions).
 
+**At most 10 agents alive at once, ever** (owner 2026-11-19): workers and reviewers together, the leader not counted. Above 10 the Mac runs out of memory and swap fills. Count live agents before every spawn. At 10, an idle or lowest-ranked agent writes a handoff (branch, base..tip, next step, open runs), stops its own jobs and is closed before a new one starts.
+
 Tools in `~/myConfig/dotfiles/agents/workflow/`: `dispatch.sh` (route DONE), `measure-day.sh` (numbers), `watch_events.py` (status events), `st.sh` (status line). Each needs `WORKFLOW_ROOT` set to the sprint folder; tests sit beside each tool.
 
 1. **Slices.** Independent slices (no shared files or functions) spread across workers. A slice that needs another slice's unmerged code stays with that slice's worker, queued after it. Moving a commit, branch or finding between integration lines is the leader's call, logged with the reason.
