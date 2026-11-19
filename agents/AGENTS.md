@@ -79,7 +79,7 @@ tiger-style vs ponytail conflict (assertion-density floor, zero tech debt) -> **
 
 Owner rule 2026-11-19. After gate 5, and only once every test for that change passes, run exactly two reviews on the change's frozen base..head diff:
 
-1. **CodeRabbit** - the CodeRabbit CLI on the committed diff (`coderabbit review --agent --committed --base-commit <base> --dir <worktree>`), or the CodeRabbit GitHub app on a PR small enough for it to review (the free plan skips a PR over 100 files).
+1. **CodeRabbit** - the CodeRabbit GitHub app on the ticket's own small PR into the release branch (the free plan skips a PR over 100 files), or the CodeRabbit CLI on the committed diff (`coderabbit review --agent --committed --base-commit <base> --dir <worktree>`) where it is installed.
 2. **Security** - the `security-audit` skill in focused mode on the same diff.
 
 - No other review: no DeepSec, no Codex Security, no Claude Code `/code-review` track, no third reader.
@@ -87,7 +87,13 @@ Owner rule 2026-11-19. After gate 5, and only once every test for that change pa
 - **Tool missing** (CLI absent, rate limit, auth) -> report the gap to the owner; never substitute another reviewer or call the change reviewed.
 - Nothing is edited while a review runs. Record each review's ID or output file on the ticket.
 - **Keep tests current.** When a test fails, first check that the test still states the intended behaviour; a stale test is fixed first, with priority in the fix build, so a red always points at the application.
-- **Then the PR.** Once the change's tests pass, both reviews are done and every critical/high finding is fixed with its tests green, raise the PR. The full suite runs only there, on GitHub-hosted runners, never on the local Mac. Each failing test gets a severity: critical/high are fixed and pushed to the same PR, and the full suite runs again; medium/low go to the backlog for the next release.
+- **One small PR per ticket.** Once the change's tests pass, the ticket's PR into the release branch carries both reviews. When every critical/high finding is fixed with its tests green, it merges. No full suite on a ticket PR.
+- **Full suite once a day, on the release PR** (release branch into master), on GitHub-hosted runners only, never on the local Mac:
+  1. Round 1 runs the full suite. Each failing test is retried once; a pass on the retry is flaky and goes to the backlog.
+  2. The result is compared with the base: a test that also fails at the base is an old failure, goes to the backlog and never blocks.
+  3. Each new failure gets a severity. Critical/high are fixed through the ticket flow and pushed to the release PR; then only the failed tests and the fix's own tests rerun. Medium/low go to the backlog.
+  4. Round 2 is the final full suite before the tag. Two rounds at most: a critical/high still failing after round 2 goes to the owner to ship or hold.
+- **Severity:** critical = crash, data loss, security hole, the app does not start or sign in; high = a core flow broken; medium = an edge case or slow; low = cosmetic or flaky.
 
 ## 7. Update graph
 
@@ -110,8 +116,8 @@ Tools in `~/myConfig/dotfiles/agents/workflow/`: `dispatch.sh` (route DONE), `me
 
 1. **Slices.** Independent slices (no shared files or functions) spread across workers. A slice that needs another slice's unmerged code stays with that slice's worker, queued after it. Moving a commit, branch or finding between integration lines is the leader's call, logged with the reason.
 2. **DONE.** Worker posts one DONE line: branch, base..tip, verdict word (VERIFIED, NOT VERIFIED, or INCONCLUSIVE = written, not run), the DONE file. No verdict word = not done. Format check on touched files before DONE.
-3. **Route by rule.** A dispatcher hands each DONE to the two gate-6 reviews at once: one CodeRabbit run and one free security-audit reviewer. No DONE waits on the leader's attention. The leader alone handles critical/high findings, conflicts, questions, merges and owner asks. A new router runs dry against the ledger before it goes live.
-4. **Tests per change.** Only the tests for that change run, here or on the farm, until all of them pass; code or tests are fixed until they do. The full suite runs only on the PR, on GitHub-hosted runners (gate 6). No batch check per merge batch (owner 2026-11-19).
+3. **Route by rule.** For each DONE the leader opens the ticket's small PR into the release branch (CodeRabbit reviews it) and a dispatcher hands the same base..tip to one free security-audit reviewer at once. No DONE waits on the leader's attention. The leader alone handles critical/high findings, conflicts, questions, merges and owner asks. A new router runs dry against the ledger before it goes live.
+4. **Tests per change.** Only the tests for that change run, here or on the farm, until all of them pass; code or tests are fixed until they do. The full suite runs only on the daily release PR, on GitHub-hosted runners (gate 6). No batch check per merge batch (owner 2026-11-19).
 5. **Findings.** Critical/high are fixed in the same build and re-checked once by the review that raised them. Medium/low go to the backlog with branch, tip and findings file, for the next patch release; the branch merges.
 6. **Effort by role.** xhigh for planning, research, security review and hard bugs. high for implementers. medium for mechanical rows. Unassigned role -> xhigh. Each agent starts at its role's effort, so a usage limit stops part of the sprint, not all of it.
 7. **Usage.** The real meter is `/usage`: read it twice, 10 minutes apart, for the rate, and size live sessions to it. Never trust a token estimate. Read the plan terms before relying on a second account.
@@ -124,7 +130,7 @@ Tools in `~/myConfig/dotfiles/agents/workflow/`: `dispatch.sh` (route DONE), `me
 
 Owner rule 2026-11-19.
 
-- **One dev release every day.** Two days at most, and only when the owner says so. A release ships what is merged, tested per change and reviewed per gate 6 that day. The owner's word per tag stays.
+- **One dev release every day.** Two days at most, and only when the owner says so. A release ships what is merged that day, after the release PR's full suite (gate 6). The owner's word per tag stays.
 - **Version = major.minor.patch.**
   - **Major** only for the versioning milestones V1, V2, V3, V4 (1.0.0, 2.0.0, 3.0.0, ...).
   - **Minor** for a new feature or addition. Ceiling 25: past 25, the remaining tasks move to the next major.
@@ -144,7 +150,7 @@ Ranked. Lower never wins a tradeoff against higher.
    - **Smoke** - infra/API health only: real system up, reachable, functioning. Not every code path. No mocking.
 
    Mocking = unit-test-only last resort. Integration, e2e, smoke mock nothing.
-   - **What runs where** - per change only that change's tests, until green; the full suite only on the PR, on GitHub-hosted runners (gate 6, sprint rule 4). Writing all four kinds still applies.
+   - **What runs where** - per change only that change's tests, until green; the full suite only on the daily release PR, on GitHub-hosted runners (gate 6, sprint rule 4). Writing all four kinds still applies.
    - **CI security scan** - nuclei in the PR pipeline alongside the other suites, not nightly. Scans a running instance -> PR stack must be booted. Severity-gated medium/high/critical so template noise does not fail the build. Dynamic complement to gate 6, not a replacement.
 
 # Global agent instructions
