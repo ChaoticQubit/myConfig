@@ -77,9 +77,9 @@ tiger-style vs ponytail conflict (assertion-density floor, zero tech debt) -> **
 
 ## 6. Review - two reviews per change: CodeRabbit and security-audit
 
-Owner rule 2026-11-19. After gate 5, and only once every test for that change passes, run exactly two reviews on the change's frozen base..head diff:
+Owner rule 2026-11-19, changed 2026-11-20. After gate 5, and only once every test for that change passes, run exactly two reviews on the change's frozen base..head diff, both locally in the agent session and before any PR:
 
-1. **CodeRabbit** - the CodeRabbit GitHub app on the ticket's own small PR into the release branch (the free plan skips a PR over 100 files), or the CodeRabbit CLI on the committed diff (`coderabbit review --agent --committed --base-commit <base> --dir <worktree>`) where it is installed.
+1. **CodeRabbit** - the CodeRabbit CLI on the committed diff: `coderabbit review --agent --committed --base-commit <base> --dir <worktree>`, run in a worktree whose HEAD is the tip. Never the GitHub app on a PR: the free plan reviews about one PR an hour, the CLI three to four. The CLI's sign-in lives outside the agent sandbox, so it runs unsandboxed. One queue per account, run by the leader, since the hourly limit is shared. Severity map: critical = critical, major = high, minor = medium, trivial and info = low.
 2. **Security** - the `security-audit` skill in focused mode on the same diff.
 
 - No other review: no DeepSec, no Codex Security, no Claude Code `/code-review` track, no third reader.
@@ -87,7 +87,7 @@ Owner rule 2026-11-19. After gate 5, and only once every test for that change pa
 - **Tool missing** (CLI absent, rate limit, auth) -> report the gap to the owner; never substitute another reviewer or call the change reviewed.
 - Nothing is edited while a review runs. Record each review's ID or output file on the ticket.
 - **Keep tests current.** When a test fails, first check that the test still states the intended behaviour; a stale test is fixed first, with priority in the fix build, so a red always points at the application.
-- **One small PR per ticket.** Once the change's tests pass, the ticket's PR into the release branch carries both reviews. When every critical/high finding is fixed with its tests green, it merges. No full suite on a ticket PR.
+- **One small PR per ticket.** Once both local reviews are back and every critical/high finding is fixed with its tests green, the ticket's PR into the release branch is opened or updated, and it merges. No full suite on a ticket PR.
 - **Full suite once a day, on the release PR** (release branch into master), on GitHub-hosted runners only, never on the local Mac:
   1. Round 1 runs the full suite. Each failing test is retried once; a pass on the retry is flaky and goes to the backlog.
   2. The result is compared with the base: a test that also fails at the base is an old failure, goes to the backlog and never blocks.
@@ -114,11 +114,13 @@ Applies whenever a leader runs several agents in parallel. A short loop per chan
 
 **At most 10 agents alive at once, ever** (owner 2026-11-19): workers and reviewers together, the leader not counted. Above 10 the Mac runs out of memory and swap fills. Count live agents before every spawn. At 10, an idle or lowest-ranked agent writes a handoff (branch, base..tip, next step, open runs), stops its own jobs and is closed before a new one starts.
 
+**Up to 4 agent panes per tab** (owner 2026-11-20): split an existing tab before opening a new one; never one tab per agent.
+
 Tools in `~/myConfig/dotfiles/agents/workflow/`: `dispatch.sh` (route DONE), `measure-day.sh` (numbers), `watch_events.py` (status events), `st.sh` (status line). Each needs `WORKFLOW_ROOT` set to the sprint folder; tests sit beside each tool.
 
 1. **Slices.** Independent slices (no shared files or functions) spread across workers. A slice that needs another slice's unmerged code stays with that slice's worker, queued after it. Moving a commit, branch or finding between integration lines is the leader's call, logged with the reason.
 2. **DONE.** Worker posts one DONE line: branch, base..tip, verdict word (VERIFIED, NOT VERIFIED, or INCONCLUSIVE = written, not run), the DONE file. No verdict word = not done. Format check on touched files before DONE.
-3. **Route by rule.** For each DONE the leader opens the ticket's small PR into the release branch (CodeRabbit reviews it) and a dispatcher hands the same base..tip to one free security-audit reviewer at once. No DONE waits on the leader's attention. The leader alone handles critical/high findings, conflicts, questions, merges and owner asks. A new router runs dry against the ledger before it goes live.
+3. **Route by rule.** For each DONE the leader queues its base..tip on the local CodeRabbit CLI queue, and a dispatcher hands the same base..tip to one free security-audit reviewer at once. The ticket's small PR into the release branch opens after both reviews and the critical/high fixes. No DONE waits on the leader's attention. The leader alone handles critical/high findings, conflicts, questions, merges and owner asks. A new router runs dry against the ledger before it goes live.
 4. **Tests per change.** Only the tests for that change run, here or on the farm, until all of them pass; code or tests are fixed until they do. The full suite runs only on the daily release PR, on GitHub-hosted runners (gate 6). No batch check per merge batch (owner 2026-11-19).
 5. **Findings.** Critical/high are fixed in the same build and re-checked once by the review that raised them. Medium/low go to the backlog with branch, tip and findings file, for the next patch release; the branch merges.
 6. **Effort by role.** xhigh for planning, research, security review and hard bugs. high for implementers. medium for mechanical rows. Unassigned role -> xhigh. Each agent starts at its role's effort, so a usage limit stops part of the sprint, not all of it.
