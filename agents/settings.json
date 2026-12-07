@@ -5,7 +5,7 @@
     "CLAUDE_CODE_AUTO_CONNECT_IDE": "true",
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
   },
-  "model": "opus[1m]",
+  "model": "opus",
   "hooks": {
     "SessionStart": [
       {
@@ -58,6 +58,17 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rtk hook claude"
+          }
+        ]
+      }
     ]
   },
   "enabledPlugins": {
@@ -70,7 +81,10 @@
     "i-have-adhd@i-have-adhd": true,
     "taste-skill@taste-skill": true,
     "session-modes@agent-mods": true,
-    "rust-analyzer-lsp@claude-plugins-official": true
+    "rust-analyzer-lsp@claude-plugins-official": true,
+    "brag@brag": true,
+    "last30days@last30days-skill": true,
+    "pstack@cursor-plugins": true
   },
   "extraKnownMarketplaces": {
     "context-mode": {
@@ -114,6 +128,24 @@
         "source": "directory",
         "path": "/Users/chaoticqubit/myConfig/dotfiles/agents/marketplaces/agent-mods"
       }
+    },
+    "brag": {
+      "source": {
+        "source": "github",
+        "repo": "latent-spaces/brag"
+      }
+    },
+    "last30days-skill": {
+      "source": {
+        "source": "github",
+        "repo": "mvanhorn/last30days-skill"
+      }
+    },
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins"
+      }
     }
   },
   "alwaysThinkingEnabled": true,
@@ -125,10 +157,13 @@
       "effortLevel": "high"
     },
     "claude-opus-5-5": {
-      "effortLevel": "xhigh"
+      "effortLevel": "high"
     },
     "claude-fable-5-2": {
       "effortLevel": "high"
+    },
+    "claude-opus-4-6": {
+      "effortLevel": "xhigh"
     }
   },
   "advisorModel": "fable",
