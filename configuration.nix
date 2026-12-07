@@ -48,6 +48,7 @@
       "hashicorp/tap"
       "entireio/tap"
       "libracoder/kiri"
+      "greptileai/tap"
     ];
 
     brews = [
@@ -84,6 +85,11 @@
       "qemu"
       "cargo-nextest"
       "cargo-mutants"
+      "rtk"
+      "greptileai/tap/greptile"
+      "xcodegen"
+      "ios-deploy"
+      "libimobiledevice"
     ];
   };
 }
