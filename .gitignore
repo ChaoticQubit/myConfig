@@ -6,3 +6,7 @@ docs/
 *.key
 .serena/
 __pycache__/
+.DS_Store
+*.log
+agents/skills/synced/
+agents/skills/.trash/
