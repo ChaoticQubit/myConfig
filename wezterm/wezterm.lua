@@ -14,24 +14,10 @@ wezterm.on('gui-startup', function(cmd)
     return
   end
 
-  local screen_names = {}
-  for name in pairs(wezterm.gui.screens().by_name) do
-    screen_names[#screen_names + 1] = name
-  end
-  assert(#screen_names > 0, "GUI startup requires at least one display")
-  table.sort(screen_names)
-
-  for _, name in ipairs(screen_names) do
-    local options = {}
-    for key, value in pairs(cmd or {}) do
-      options[key] = value
-    end
-    options.position = { x = 0, y = 0, origin = { Named = name } }
-    local _, _, window = mux.spawn_window(options)
-    local gui_window = window:gui_window()
-    assert(gui_window, "Startup must create a GUI window")
-    gui_window:maximize()
-  end
+  local _, _, window = mux.spawn_window(cmd or {})
+  local gui_window = window:gui_window()
+  assert(gui_window, "Startup must create a GUI window")
+  gui_window:maximize()
 end)
 
 -- ui
@@ -89,5 +75,22 @@ config.keys = {
 		action = wezterm.action.SpawnTab("CurrentPaneDomain"),
 	},
 }
+
+if is_macos then
+  table.insert(config.keys, {
+    key = 'b', mods = 'CTRL|OPT', action = wezterm.action.SendString('\x1b\x02'),
+  })
+  table.insert(config.keys, {
+    key = 'd', mods = 'CTRL|OPT', action = wezterm.action.SendString('\x1b\x04'),
+  })
+  table.insert(config.keys, {
+    key = 'LeftArrow', mods = 'CTRL|OPT',
+    action = wezterm.action.SendString('\x1b[1;7D'),
+  })
+  table.insert(config.keys, {
+    key = 'RightArrow', mods = 'CTRL|OPT',
+    action = wezterm.action.SendString('\x1b[1;7C'),
+  })
+end
 
 return config

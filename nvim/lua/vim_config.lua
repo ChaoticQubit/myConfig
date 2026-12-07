@@ -9,3 +9,6 @@ o.smartcase = true
 o.clipboard = 'unnamedplus'
 o.scrolloff = 16
 o.undofile = true
+o.keymodel = 'startsel,stopsel'
+o.selectmode = 'key'
+o.selection = 'exclusive'

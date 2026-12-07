@@ -192,6 +192,7 @@ in
     syntaxHighlighting.enable = true;
       
     shellAliases = {
+      vim = "nvim";
       ".." = "cd ..";
       add = "git add .";
       push = "git push";
