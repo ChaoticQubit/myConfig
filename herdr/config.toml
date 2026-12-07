@@ -16,9 +16,9 @@ new_workspace    = "prefix+shift+n"        # new workspace
 rename_workspace = "prefix+shift+w"        # rename workspace
 close_workspace  = "prefix+shift+d"        # close workspace
 goto             = "prefix+g"              # navigate mode
-# previous_workspace = ""                  # prev workspace (unset)
-# next_workspace     = ""                  # next workspace (unset)
-# switch_workspace   = ""                  # workspace by number (unset)
+previous_workspace = "prefix+left"
+next_workspace = "prefix+right"
+switch_workspace = "prefix+1..9"
 
 # --- Worktrees -----------------------------------------------------------
 new_worktree = "prefix+shift+g"            # new git worktree
@@ -36,7 +36,7 @@ rename_tab   = "prefix+shift+t"            # rename tab
 previous_tab = "prefix+p"                  # prev tab
 next_tab     = "prefix+n"                  # next tab
 close_tab    = "prefix+ampersand"          # close tab (custom)
-switch_tab   = "prefix+1..9"               # tab by number
+switch_tab   = "prefix+shift+1..9"         # tab by number
 
 # --- Panes: focus & layout -----------------------------------------------
 focus_pane_left  = "prefix+h"              # focus left
