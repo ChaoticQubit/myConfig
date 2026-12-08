@@ -116,6 +116,8 @@
 
     brews = [
       "node"
+      "ca-certificates"
+      "openssl@4"
       "hashicorp/tap/terraform"
       "golangci-lint"
       "actionlint"
