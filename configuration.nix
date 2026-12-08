@@ -18,11 +18,56 @@
       InitialKeyRepeat = 15;
       _HIHideMenuBar = false;
       AppleShowAllExtensions = true;
+      AppleIconAppearanceTheme = "RegularDark";
+      ApplePressAndHoldEnabled = false;
+      AppleScrollerPagingBehavior = true;
+      NSTableViewDefaultSizeMode = 2;
+      "com.apple.sound.beep.feedback" = 1;
+      "com.apple.swipescrolldirection" = false;
+      "com.apple.trackpad.scaling" = 3.0;
     };
-    dock.autohide = false;
-    finder.FXPreferredViewStyle = "Nlsv";
+    ".GlobalPreferences"."com.apple.mouse.scaling" = 1.0;
+    dock = {
+      autohide = false;
+      expose-group-apps = false;
+      magnification = false;
+      mineffect = "genie";
+      minimize-to-application = true;
+      orientation = "bottom";
+      show-recents = false;
+      showAppExposeGestureEnabled = true;
+      tilesize = 53;
+    };
+    finder = {
+      FXPreferredViewStyle = "icnv";
+      FXRemoveOldTrashItems = true;
+      NewWindowTarget = "Desktop";
+      ShowExternalHardDrivesOnDesktop = false;
+      ShowHardDrivesOnDesktop = false;
+      ShowPathbar = true;
+      ShowRemovableMediaOnDesktop = false;
+    };
     trackpad.Clicking = true;
+    menuExtraClock = {
+      ShowAMPM = true;
+      ShowDayOfWeek = true;
+      ShowSeconds = true;
+    };
+    WindowManager = {
+      EnableStandardClickToShowDesktop = false;
+      EnableTiledWindowMargins = false;
+    };
+    CustomUserPreferences = {
+      NSGlobalDomain = {
+        AppleMenuBarVisibleInFullscreen = false;
+        AppleMiniaturizeOnDoubleClick = false;
+        NSCloseAlwaysConfirmsChanges = true;
+      };
+      "com.apple.screencapture".showsClicks = true;
+    };
   };
+
+  home-manager.backupFileExtension = "before-home-manager";
 
   nix-homebrew = {
     enable = true;
@@ -31,29 +76,46 @@
   };
   homebrew = {
     enable = true;
-    onActivation.cleanup = "zap"; # remove everything not listed here
+    onActivation.cleanup = "uninstall"; # remove everything not listed here
     onActivation.autoUpdate = true;
     onActivation.upgrade = true;
     onActivation.extraFlags = [ "--force" ];
     casks = [
       "wezterm"
       "claude-code@latest"
-      "entireio/tap/entire"
       "codex"
-      "orbstack"
       "libracoder/kiri/kiri"
+      "antigravity-ide"
+      "audacity"
+      "azure-cli"
+      "bambu-studio"
+      "blender"
+      "brave-browser"
+      "chatgpt"
+      "claude"
+      "coderabbit"
+      "discord"
+      "expressvpn"
+      "font-fira-code"
+      "google-chrome"
+      "iterm2"
+      "linear"
+      "obs"
+      "obsidian"
+      "postman"
+      "visual-studio-code"
+      "vlc"
+      "zoom"
     ];
 
     taps = [
       "hashicorp/tap"
-      "entireio/tap"
       "libracoder/kiri"
       "greptileai/tap"
     ];
 
     brews = [
       "node"
-      "azure-cli"
       "hashicorp/tap/terraform"
       "golangci-lint"
       "actionlint"
@@ -90,6 +152,7 @@
       "xcodegen"
       "ios-deploy"
       "libimobiledevice"
+      "mas"
     ];
   };
 }

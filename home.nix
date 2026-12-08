@@ -4,6 +4,7 @@ let
   dotfiles = "${config.home.homeDirectory}/.dotfiles";
   managedState = "${config.home.homeDirectory}/.local/state/home-manager-managed";
   npmGlobals = [
+    "npm"
     "ccstatusline"
     "gh-axi"
     "tasks-axi"
@@ -25,7 +26,7 @@ let
   mcpServers = {
     idea-reality = {
       command = "/opt/homebrew/bin/uvx";
-      args = [ "idea-reality-mcp" ];
+      args = [ "idea-reality-mcp@latest" ];
     };
   };
   sharedSkills = builtins.attrNames (
@@ -74,7 +75,7 @@ in
       done < "$manifest"
     fi
     if [ -n "$declared" ]; then
-      run npm install -g $declared
+      run npm install -g $(printf '%s@latest ' $declared)
     fi
     printf '%s\n' $declared > "$manifest"
     export PATH="$hmPath"
@@ -98,7 +99,7 @@ in
       done < "$manifest"
     fi
     for pkg in $declared; do
-      run uv tool install "$pkg"
+      run uv tool install --upgrade "$pkg"
     done
     printf '%s\n' $declared > "$manifest"
     export PATH="$hmPath"
@@ -204,7 +205,7 @@ in
     initContent = ''
       bindkey '^f' autosuggest-accept
       export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
-      export PATH="$PATH:$HOME/.kiri/bin"
+      export PATH="$HOME/.local/bin:$PATH:$HOME/.kiri/bin"
 
       commit() {
 	git commit -m "$*"
@@ -212,9 +213,15 @@ in
     '';
   };
 
-  programs.git.settings.user = {
-    name = "chaoticqubit";
-    email = "chaoticqubit@gmail.com";
+  programs.git = {
+    enable = true;
+    settings = {
+      core.autocrlf = "input";
+      user = {
+        name = "chaoticqubit";
+        email = "chaoticqubit@gmail.com";
+      };
+    };
   };
 
   programs.starship = {

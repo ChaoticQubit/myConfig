@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = (ROOT / "rebuild.sh").read_text().split(
-    "brew trust --tap entireio/tap\n", 1
+    "status=0\n", 1
 )[1]
 
 
@@ -24,7 +24,7 @@ class RebuildLauncherTests(unittest.TestCase):
                 executable.chmod(0o700)
             repo = "/tmp/dotfiles with spaces;$(false)"
             result = subprocess.run(
-                ["/bin/bash", "-c", "set -euo pipefail\n" + LAUNCHER],
+                ["/bin/bash", "-c", "set -euo pipefail\nstatus=0\nbefore=\nreport_removed() { :; }\n" + LAUNCHER],
                 env={"PATH": directory, "DIR": repo, "TEST_STATUS": str(status)},
                 capture_output=True, text=True, timeout=5,
             )
@@ -40,7 +40,7 @@ class RebuildLauncherTests(unittest.TestCase):
         result, _, repo = self.launch(False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(),
-                         ["-H", "nix", "run", repo + "#darwin-rebuild", "--",
+                         ["-H", "/nix/var/nix/profiles/default/bin/nix", "run", repo + "#darwin-rebuild", "--",
                           "switch", "--flake", repo + "#myMac"])
 
     def test_installed_failure_does_not_fall_back_to_bootstrap(self):
@@ -52,7 +52,7 @@ class RebuildLauncherTests(unittest.TestCase):
     def test_bootstrap_failure_is_propagated(self):
         result, _, _ = self.launch(False, 42)
         self.assertEqual(result.returncode, 42)
-        self.assertEqual(result.stderr, "")
+        self.assertIn("did not finish", result.stderr)
 
     def test_flake_preserves_locked_input_packages_for_both_architectures(self):
         expression = '''let
