@@ -6,6 +6,7 @@
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
   },
   "model": "sonnet",
+  "cleanupPeriodDays": 180,
   "hooks": {
     "Notification": [
       {
