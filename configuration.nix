@@ -47,6 +47,10 @@
       ShowPathbar = true;
       ShowRemovableMediaOnDesktop = false;
     };
+    screensaver = {
+      askForPassword = true;
+      askForPasswordDelay = 5;
+    };
     trackpad.Clicking = true;
     menuExtraClock = {
       ShowAMPM = true;
@@ -66,6 +70,16 @@
       "com.apple.screencapture".showsClicks = true;
     };
   };
+
+  power = {
+    restartAfterPowerFailure = true;
+    restartAfterFreeze = true;
+    sleep.allowSleepByPowerButton = true;
+  };
+  system.activationScripts.postActivation.text = ''
+    pmset -b displaysleep 5 sleep 10 disksleep 10 powernap 0 womp 0
+    pmset -c displaysleep 15 sleep 0 disksleep 10 powernap 1 womp 1
+  '';
 
   home-manager.backupFileExtension = "before-home-manager";
 
