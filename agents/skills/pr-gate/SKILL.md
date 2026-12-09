@@ -1,0 +1,45 @@
+---
+name: pr-gate
+description: >-
+  PR size cap, risk scorecard, tier rules and merge policy. Use when opening,
+  scoring or merging a pull request, and when slicing a plan into leaves.
+---
+# PR gate
+
+One PR per leaf group, into the release branch. At most 10 files, never larger: a PR over the cap is split before it is scored, and bigger work is a stack of small PRs each reviewable on its own by a human.
+
+## Tier
+
+The tier is the highest tier any input produces, not a sum. Compute it with `python3 ~/.dotfiles/agents/workflow/pr_score.py < facts.json`. Facts: `files` (list of paths) and the booleans `tests_green`, `tests_cover_change`, `blast_outside`, `shared_state`, `destructive_migration`, `review_tool_missing`, `unresolved_critical_high`, `behavior_neutral_proven`. Output: `tier`, `blocked`, `auto_merge`, `reasons`.
+
+| Input | low | medium | high | critical |
+|---|---|---|---|---|
+| Paths touched | docs, tests only, renames or dead-code removal proven behavior-neutral | behavior change inside one module with its tests | public API or contract, schema, dependency add or upgrade, CI or workflow files, shared-state or concurrency code | auth, secrets, crypto, payments, destructive data migration, production deploy config, permission or sandbox settings |
+| Blast radius | no consumers outside the diff | | consumers outside the diff move the tier up one step, capped at critical | |
+| Review findings | none unresolved | medium and low go to the backlog, tier unchanged | a review tool missing: high | unresolved critical or high: blocked, fixed first |
+| Tests | the change's tests green | | no test covers the change: high | any red: blocked |
+
+Run pstack `blast-radius` before scoring and set `blast_outside` from its result. The path patterns live in `pr_score.py`; when a real PR is mis-scored, the miss goes through skill `lessons` and the patterns change.
+
+## Scorecard
+
+The PR body ends with this block, one field per line. `merge_guard.py` reads it.
+
+```
+## Scorecard
+Risk: medium
+Files: 7
+Blast radius: none outside the diff
+CodeRabbit: <run id>
+security-audit: <run id>
+Tests: green
+```
+
+Label the PR `risk:<tier>`. For autonomous runs, attach the pstack `show-me-your-work` decision log.
+
+## Merge policy
+
+- Low and medium: the planner merges after both reviews are back, the change's tests are green and no critical or high finding is unresolved.
+- High and critical: the planner opens the PR with the scorecard and stops. A human reviews and merges.
+- The release PR into master and the tag stay with the owner.
+- `merge_guard.py` blocks `gh pr merge` unless the scorecard allows it. It runs locally and does not stop a merge made outside the agent.

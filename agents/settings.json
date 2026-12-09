@@ -2,10 +2,9 @@
   "env": {
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
     "CLAUDE_CODE_AUTO_CONNECT_IDE": "true",
-    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
-    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
   },
-  "model": "sonnet",
+  "model": "opus",
   "cleanupPeriodDays": 180,
   "hooks": {
     "Notification": [
@@ -30,6 +29,15 @@
     ],
     "PostToolUse": [
       {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/no_em_dash.py\""
+          }
+        ]
+      },
+      {
         "hooks": [
           {
             "type": "command",
@@ -45,6 +53,19 @@
           {
             "type": "command",
             "command": "rtk hook claude"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/trunk_guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/merge_guard.py\""
           }
         ]
       },
@@ -68,6 +89,14 @@
       }
     ],
     "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/lessons_index.py\""
+          }
+        ]
+      },
       {
         "hooks": [
           {
@@ -120,6 +149,18 @@
         "hooks": [
           {
             "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/graph_update.py\""
+          },
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/lessons_check.py\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
           }
         ]
@@ -146,6 +187,14 @@
       }
     ],
     "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/pstack_route.py\""
+          }
+        ]
+      },
       {
         "hooks": [
           {
@@ -178,7 +227,7 @@
     "rust-analyzer-lsp@claude-plugins-official": true,
     "session-modes@agent-mods": true,
     "software-practices@software-practices": true,
-    "superpowers@claude-plugins-official": true,
+    "superpowers@claude-plugins-official": false,
     "taste-skill@taste-skill": true
   },
   "extraKnownMarketplaces": {
@@ -249,7 +298,7 @@
       "effortLevel": "high"
     },
     "claude-fable-5-2": {
-      "effortLevel": "high"
+      "effortLevel": "xhigh"
     },
     "claude-opus-4-6": {
       "effortLevel": "xhigh"
@@ -258,7 +307,7 @@
       "effortLevel": "high"
     },
     "claude-opus-5-5": {
-      "effortLevel": "medium"
+      "effortLevel": "high"
     }
   },
   "advisorModel": "fable",
@@ -297,6 +346,22 @@
       "**Primary use of Claude Code**: software development",
       "**Trusted repo**: ChaoticQubit/ScholarScope (private) at /Users/chaoticqubit/Code/ScholarScope, and its origin remote",
       "**Org-specific CLIs**: None configured — `gh-axi` and `npx` appeared once each in this project's transcripts, too infrequent to treat as routine org tooling"
+    ]
+  },
+  "permissions": {
+    "deny": [
+      "Bash(*rebuild.sh*)",
+      "Bash(*darwin-rebuild*)",
+      "Bash(*home-manager switch*)"
+    ],
+    "ask": [
+      "Bash(brew install*)",
+      "Bash(npm install -g*)",
+      "Bash(nix profile install*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git reset --hard*)",
+      "Bash(git branch -D*)"
     ]
   }
 }

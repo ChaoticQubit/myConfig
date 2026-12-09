@@ -271,6 +271,14 @@ in
       source = config.lib.file.mkOutOfStoreSymlink "${dotfiles}/agents/hooks";
       force = true;
     };
+    ".claude/agents" = {
+      source = config.lib.file.mkOutOfStoreSymlink "${dotfiles}/agents/subagents";
+      force = true;
+    };
+    ".claude/rules/pstack-models.md" = {
+      source = config.lib.file.mkOutOfStoreSymlink "${dotfiles}/agents/rules/pstack-models.md";
+      force = true;
+    };
     ".claude/CLAUDE.md" = {
       source = config.lib.file.mkOutOfStoreSymlink "${dotfiles}/agents/AGENTS.md";
       force = true;

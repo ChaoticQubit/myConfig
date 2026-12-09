@@ -133,6 +133,7 @@
       "hashicorp/tap"
       "libracoder/kiri"
       "greptileai/tap"
+      "getagentseal/codeburn"
     ];
 
     brews = [
@@ -152,7 +153,7 @@
       "sqlite"
       "ggml"
       "bun"
-      "codeburn"
+      "getagentseal/codeburn/codeburn"
       "luarocks"
       "luajit"
       "herdr"

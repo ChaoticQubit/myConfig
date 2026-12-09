@@ -1,0 +1,197 @@
+"""Tests for the workflow hooks: each script is fed real hook JSON on stdin."""
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).parent
+
+
+def run(script, payload, env=None):
+    """Run a hook script with a JSON payload; return (exit code, stdout, stderr)."""
+    full_env = {**os.environ, **(env or {})}
+    p = subprocess.run(
+        [sys.executable, str(HERE / script)],
+        input=json.dumps(payload), capture_output=True, text=True, env=full_env,
+    )
+    return p.returncode, p.stdout, p.stderr
+
+
+def git(cwd, *args):
+    subprocess.run(["git", "-C", str(cwd), "-c", "user.email=t@t", "-c", "user.name=t", *args], check=True, capture_output=True)
+
+
+def make_repo(branch="main"):
+    d = Path(tempfile.mkdtemp())
+    git(d, "init", "-b", branch)
+    (d / "a.txt").write_text("a")
+    git(d, "add", ".")
+    git(d, "commit", "-m", "init")
+    return d
+
+
+def make_exe(path, body):
+    path.write_text("#!/bin/sh\n" + body)
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
+def test_trunk_guard():
+    d = make_repo("main")
+    bash = lambda cmd, cwd=d, env=None: run("trunk_guard.py", {"tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": cmd}}, env)
+    assert bash("git commit -m x")[0] == 2
+    assert bash("git push origin main")[0] == 2
+    assert bash("git status")[0] == 0
+    assert bash("git commit -m x", env={"MYCONFIG_ROOT": str(d)})[0] == 0
+    git(d, "checkout", "-b", "feat/x")
+    assert bash("git commit -m x")[0] == 0
+    assert bash("git push -u origin feat/x")[0] == 0
+    git(d, "checkout", "main")
+    other = Path(tempfile.mkdtemp())
+    assert bash(f"git -C {d} commit -m x", cwd=other)[0] == 2
+    assert bash("git -c user.name=x commit -m x")[0] == 2
+    assert bash("git --no-pager push origin main")[0] == 2
+    assert bash(f"git -C {other} status", cwd=d)[0] == 0
+
+
+def test_no_em_dash():
+    dash = f"a {chr(0x2014)} b"
+    assert run("no_em_dash.py", {"tool_name": "Write", "tool_input": {"file_path": "x", "content": dash}})[0] == 2
+    assert run("no_em_dash.py", {"tool_name": "Edit", "tool_input": {"file_path": "x", "old_string": "q", "new_string": dash}})[0] == 2
+    assert run("no_em_dash.py", {"tool_name": "Edit", "tool_input": {"file_path": "x", "old_string": dash, "new_string": "a - b"}})[0] == 0
+    assert run("no_em_dash.py", {"tool_name": "Write", "tool_input": {"file_path": "x", "content": "plain"}})[0] == 0
+
+
+def test_graph_update():
+    d = make_repo()
+    (d / "graphify-out").mkdir()
+    marker = d / "marker"
+    stub = make_exe(d.parent / f"stub-{d.name}", f"touch '{marker}'\n")
+    env = {"GRAPHIFY_BIN": stub}
+    payload = {"cwd": str(d), "stop_hook_active": False}
+    assert run("graph_update.py", payload, env)[0] == 0 and not marker.exists()
+    (d / "a.txt").write_text("changed")
+    assert run("graph_update.py", {**payload, "stop_hook_active": True}, env)[0] == 0 and not marker.exists()
+    assert run("graph_update.py", payload, env)[0] == 0 and marker.exists()
+    marker.unlink()
+    assert run("graph_update.py", payload, env)[0] == 0 and not marker.exists()
+    (d / "a.txt").write_text("changed again with more lines\nmore\n")
+    assert run("graph_update.py", payload, env)[0] == 0 and marker.exists()
+    marker.unlink()
+    shutil.rmtree(d / "graphify-out")
+    assert run("graph_update.py", payload, env)[0] == 0 and not marker.exists()
+
+
+def test_lessons_index():
+    d = Path(tempfile.mkdtemp())
+    g = d / "global"
+    g.mkdir()
+    (g / "INDEX.md").write_text("id | trigger | guard | test | status\nl1 | forgot x | hooks/x.py | true | guarded\n")
+    (d / "docs" / "lessons").mkdir(parents=True)
+    (d / "docs" / "lessons" / "INDEX.md").write_text("id | trigger | guard | test | status\nr1 | repo thing | s.sh | true | guarded\n")
+    code, out, _ = run("lessons_index.py", {"cwd": str(d)}, {"LESSONS_GLOBAL": str(g)})
+    ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+    assert code == 0 and "l1" in ctx and "r1" in ctx
+    empty = Path(tempfile.mkdtemp())
+    code, out, _ = run("lessons_index.py", {"cwd": str(empty)}, {"LESSONS_GLOBAL": str(empty / "none")})
+    assert code == 0 and out.strip() == ""
+
+
+def test_lessons_check():
+    d = make_repo()
+    lessons = d / "docs" / "lessons"
+    lessons.mkdir(parents=True)
+    (d / "guard.sh").write_text("x")
+    git(d, "add", ".")
+    git(d, "commit", "-m", "base")
+    env = {"LESSONS_GLOBAL": str(d / "none")}
+    payload = {"cwd": str(d), "stop_hook_active": False}
+    head = "id | trigger | guard | test | status\n"
+    index = lessons / "INDEX.md"
+    index.write_text(head + "ok1 | t | guard.sh | true | guarded\n")
+    assert run("lessons_check.py", payload, env)[0] == 0
+    index.write_text(head + "bad1 | t | missing.sh | true | guarded\n")
+    code, _, err = run("lessons_check.py", payload, env)
+    assert code == 2 and "bad1" in err
+    index.write_text(head + "bad2 | t | guard.sh | false | guarded\n")
+    assert run("lessons_check.py", payload, env)[0] == 2
+    assert run("lessons_check.py", {**payload, "stop_hook_active": True}, env)[0] == 0
+    index.write_text(head + "prose1 | t | - | - | prose-only\n")
+    assert run("lessons_check.py", payload, env)[0] == 0
+    git(d, "add", ".")
+    git(d, "commit", "-m", "lessons")
+    index.write_text(head)
+    git(d, "checkout", "--", ".")
+    assert run("lessons_check.py", payload, env)[0] == 0
+
+
+def test_pstack_route():
+    d = Path(tempfile.mkdtemp())
+    skill = d / "cache" / "pstack" / "0.15.51" / "skills" / "poteto-mode" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("x")
+    rules = d / "pstack-models.md"
+    env = {"PSTACK_CACHE": str(d / "cache" / "pstack"), "PSTACK_RULES": str(rules)}
+    prompt = lambda t: run("pstack_route.py", {"prompt": t, "cwd": str(d)}, env)
+    assert prompt("fix the login bug")[1].strip() == ""
+    rules.write_text("x")
+    out = json.loads(prompt("fix the login bug")[1])
+    assert str(skill) in out["hookSpecificOutput"]["additionalContext"]
+    assert out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
+    assert prompt("thanks, that works")[1].strip() == ""
+    assert prompt("/clear")[1].strip() == ""
+    assert "SKILL.md" in prompt("implement a retry in the uploader")[1]
+    assert prompt("fix the login bug")[0] == 0
+
+
+def test_merge_guard():
+    d = Path(tempfile.mkdtemp())
+    data = d / "pr.json"
+    gh = make_exe(d / "gh", f"echo \"$@\" > '{d}/args'\ncat '{data}'\n")
+    env = {"GH_BIN": gh}
+
+    def body(tier="medium", files=5, rev=True, tests="green"):
+        card = f"## Scorecard\nRisk: {tier}\nFiles: {files}\n"
+        card += "CodeRabbit: cr-1\nsecurity-audit: sa-1\n" if rev else "CodeRabbit: cr-1\n"
+        return card + f"Tests: {tests}\n"
+
+    def pr(b, nfiles=5, label="risk:medium"):
+        data.write_text(json.dumps({"body": b, "files": [{"path": f"f{i}"} for i in range(nfiles)], "labels": [{"name": label}]}))
+
+    merge = lambda cmd="gh pr merge 12 --squash": run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": cmd}}, env)
+    pr(body())
+    assert merge()[0] == 0
+    assert merge("gh-axi pr merge 12")[0] == 0
+    assert merge("gh pr view 12")[0] == 0
+    pr(body("high"), label="risk:high")
+    code, _, err = merge()
+    assert code == 2 and "human" in err
+    pr(body("critical"), label="risk:critical")
+    assert merge()[0] == 2
+    pr(body(files=11), nfiles=11)
+    assert merge()[0] == 2
+    pr(body(rev=False))
+    assert merge()[0] == 2
+    pr(body(tests="red"))
+    assert merge()[0] == 2
+    pr(body("medium"), label="risk:low")
+    assert merge()[0] == 2
+    pr("no scorecard here")
+    assert merge()[0] == 2
+    data.write_text(json.dumps({"body": body("low"), "files": [{"path": "src/auth/login.py"}], "labels": [{"name": "risk:low"}]}))
+    code, _, err = merge()
+    assert code == 2 and "critical" in err
+    data.write_text(json.dumps({"body": body("low"), "files": [{"path": "README.md"}], "labels": [{"name": "risk:low"}]}))
+    assert merge("gh pr merge --squash 12")[0] == 0
+    assert "pr view 12" in (d / "args").read_text()
+
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)
