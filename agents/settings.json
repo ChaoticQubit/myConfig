@@ -103,6 +103,10 @@
           {
             "type": "command",
             "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/lessons_index.py\""
+          },
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/project_layout_session.py\""
           }
         ]
       },
@@ -163,6 +167,10 @@
           {
             "type": "command",
             "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/lessons_check.py\""
+          },
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/project_layout_session.py\""
           }
         ]
       },

@@ -111,6 +111,53 @@ def test_project_layout_guard():
     shutil.rmtree(root, ignore_errors=True)
 
 
+def test_project_layout_session():
+    root = Path(tempfile.mkdtemp()).resolve()
+    for name in ("proj", "other"):
+        (root / name).mkdir()
+        git(root / name, "init", "-b", "main")
+    (root / "proj-media").mkdir()
+    (root / "other_notes").mkdir()
+    env = {"PROJECT_ROOTS": str(root)}
+    start = {"hook_event_name": "SessionStart", "cwd": str(root / "proj")}
+    stop = {"hook_event_name": "Stop", "cwd": str(root / "proj" / "sub"), "stop_hook_active": False}
+
+    code, out, _ = run("project_layout_session.py", start, env)
+    ctx = json.loads(out)["hookSpecificOutput"]
+    assert code == 0 and ctx["hookEventName"] == "SessionStart"
+    assert "proj-media" in ctx["additionalContext"] and "sibling" in ctx["additionalContext"]
+    assert "other_notes" not in ctx["additionalContext"]
+    assert ".claude/worktrees" in ctx["additionalContext"] and "cleanup.py show" in ctx["additionalContext"]
+
+    code, out, _ = run("project_layout_session.py", {**start, "cwd": str(root / "other")}, env)
+    assert code == 0 and "other_notes" in out and "proj-media" not in out
+
+    (root / "proj" / "sub").mkdir()
+    code, out, _ = run("project_layout_session.py", stop, env)
+    data = json.loads(out)
+    assert code == 0 and data["decision"] == "block" and "proj-media" in data["reason"]
+    assert run("project_layout_session.py", {**stop, "stop_hook_active": True}, env) == (0, "", "")
+
+    wt = root / "other" / ".claude" / "worktrees"
+    wt.mkdir(parents=True)
+    git(root / "other", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "i")
+    git(root / "other", "worktree", "add", str(root / "proj" / "wt-out"), "-b", "w")
+    code, out, _ = run("project_layout_session.py", start, env)
+    assert "[worktree-location] " + str(root / "proj" / "wt-out") in json.loads(out)["hookSpecificOutput"]["additionalContext"]
+    code, out, _ = run("project_layout_session.py", {**start, "cwd": str(root / "other")}, env)
+    assert "wt-out" in out
+
+    assert run("project_layout_session.py", {**start, "cwd": str(root)}, env) == (0, "", "")
+    assert run("project_layout_session.py", {**start, "cwd": tempfile.gettempdir()}, env) == (0, "", "")
+    assert run("project_layout_session.py", {"hook_event_name": "Other", "cwd": str(root / "proj")}, env) == (0, "", "")
+    assert run("project_layout_session.py", {}, env) == (0, "", "")
+    clean = Path(tempfile.mkdtemp()).resolve()
+    (clean / "solo").mkdir()
+    assert run("project_layout_session.py", {**start, "cwd": str(clean / "solo")}, {"PROJECT_ROOTS": str(clean)}) == (0, "", "")
+    shutil.rmtree(root, ignore_errors=True)
+    shutil.rmtree(clean, ignore_errors=True)
+
+
 def test_no_em_dash():
     dash = f"a {chr(0x2014)} b"
     assert run("no_em_dash.py", {"tool_name": "Write", "tool_input": {"file_path": "x", "content": dash}})[0] == 2
