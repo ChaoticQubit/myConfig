@@ -116,6 +116,16 @@ def test_default_roots_refuse_the_temp_dir_itself():
     assert all(r["action"].startswith("refused") for r in cleanup.run(manifest, apply=False))
 
 
+def test_default_roots_allow_build_caches_only_below_their_root():
+    base, _, _ = make_tree()
+    caches = Path.home() / "Library" / "Caches"
+    manifest = base / "m.txt"
+    manifest.write_text(f"{caches / 'crazyagent' / 'targets' / 'no-such-worktree'}\n{caches / 'crazyagent'}\n{caches / 'other-app'}\n")
+    actions = [r["action"] for r in cleanup.run(manifest, apply=False)]
+    assert not actions[0].startswith("refused"), actions
+    assert actions[1].startswith("refused") and actions[2].startswith("refused"), actions
+
+
 def test_cli_refuses_apply_without_yes():
     base, root, _ = make_tree()
     manifest = base / "m.txt"

@@ -12,7 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-DEFAULT_ROOTS = [Path.home() / "CrazyAgent", Path("/private/tmp"), Path(tempfile.gettempdir())]
+DEFAULT_ROOTS = [Path.home() / "CrazyAgent", Path.home() / "Library" / "Caches" / "crazyagent", Path("/private/tmp"), Path(tempfile.gettempdir())]
 
 
 def size_of(path):
