@@ -2,8 +2,8 @@
 
 Input: JSON on stdin with `files` (list of paths) and boolean facts
 (tests_green, tests_cover_change, blast_outside, shared_state,
-destructive_migration, review_tool_missing, unresolved_critical_high,
-behavior_neutral_proven). Output: JSON with tier, blocked, auto_merge, reasons.
+destructive_migration, review_tool_missing, touches_money,
+unresolved_critical_high, behavior_neutral_proven). Output: JSON with tier, blocked, auto_merge, reasons.
 Exit 0 on success, 1 on malformed input.
 """
 import json
@@ -67,6 +67,7 @@ def score(facts):
     for fact, floor, why in [
         ("shared_state", "high", "shared-state or concurrency code"),
         ("review_tool_missing", "high", "a review tool is missing"),
+        ("touches_money", "high", "touches price, cost, spend, budget, billing or money limits"),
         ("destructive_migration", "critical", "destructive data migration"),
     ]:
         if facts.get(fact):

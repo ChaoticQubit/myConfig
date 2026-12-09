@@ -49,6 +49,8 @@ def test_floors():
     assert tier(["README.md"], shared_state=True) == "high"
     assert tier(["README.md"], review_tool_missing=True) == "high"
     assert tier(["README.md"], destructive_migration=True) == "critical"
+    assert tier(["src/run.rs"], touches_money=True) == "high"
+    assert not pr_score.score({"files": ["src/run.rs"], **GREEN, "touches_money": True})["auto_merge"]
     r = pr_score.score({"files": ["src/render.py"], "tests_green": True, "tests_cover_change": False})
     assert r["tier"] == "high"
 

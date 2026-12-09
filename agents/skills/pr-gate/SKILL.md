@@ -10,7 +10,7 @@ One PR per leaf group, into the release branch. At most 10 files, never larger: 
 
 ## Tier
 
-The tier is the highest tier any input produces, not a sum. Compute it with `python3 ~/.dotfiles/agents/workflow/pr_score.py < facts.json`. Facts: `files` (list of paths) and the booleans `tests_green`, `tests_cover_change`, `blast_outside`, `shared_state`, `destructive_migration`, `review_tool_missing`, `unresolved_critical_high`, `behavior_neutral_proven`. Output: `tier`, `blocked`, `auto_merge`, `reasons`.
+The tier is the highest tier any input produces, not a sum. Compute it with `python3 ~/.dotfiles/agents/workflow/pr_score.py < facts.json`. Facts: `files` (list of paths) and the booleans `tests_green`, `tests_cover_change`, `blast_outside`, `shared_state`, `destructive_migration`, `review_tool_missing`, `touches_money` (price, cost, spend, budget, billing or money limits: floor high), `unresolved_critical_high`, `behavior_neutral_proven`. Output: `tier`, `blocked`, `auto_merge`, `reasons`.
 
 | Input | low | medium | high | critical |
 |---|---|---|---|---|
