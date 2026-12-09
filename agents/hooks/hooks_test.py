@@ -58,6 +58,59 @@ def test_trunk_guard():
     assert bash(f"git -C {other} status", cwd=d)[0] == 0
 
 
+def test_project_layout_guard():
+    root = Path(tempfile.mkdtemp()).resolve()
+    repo = root / "proj"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    (repo / "a.txt").write_text("a")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "init")
+    (root / "keep-me").mkdir()
+    env = {"PROJECT_ROOTS": str(root)}
+    sub = repo / "src"
+    sub.mkdir()
+
+    def bash(cmd, cwd=repo):
+        return run("project_layout_guard.py", {"tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": cmd}}, env)
+
+    def write(path):
+        return run("project_layout_guard.py", {"tool_name": "Write", "cwd": str(repo), "tool_input": {"file_path": str(path), "content": "x"}}, env)
+
+    code, _, err = bash(f"git worktree add {root}/proj-wt -b w")
+    assert code == 2 and "proj" in err
+    assert bash("git worktree add ../elsewhere -b w")[0] == 2
+    assert bash("git worktree add -b w ../elsewhere")[0] == 2
+    assert bash(f"git -C {repo} worktree add /tmp/zz-wt -b w", cwd=root)[0] == 2
+    assert bash("git worktree add .claude/worktrees/w1 -b w1")[0] == 0
+    assert bash(f"git worktree add -b w2 {repo}/.claude/worktrees/w2")[0] == 0
+    assert bash("git worktree add ../../elsewhere -b w", cwd=sub)[0] == 2
+    assert bash("git worktree add ../.claude/worktrees/w3 -b w3", cwd=sub)[0] == 0
+    assert bash("git worktree add ../x", cwd=root)[0] == 0
+    assert bash("git worktree list")[0] == 0
+    assert bash(f"git clone https://example.com/a/proj.git {root}/proj-copy")[0] == 2
+    assert bash(f"git clone https://example.com/a/other.git {root}/other")[0] == 0
+    assert bash("git clone https://example.com/a/proj_x.git", cwd=root)[0] == 2
+    assert bash(f"mkdir -p {root}/PROJ-media/x")[0] == 2
+    assert bash("mkdir proj-demo", cwd=root)[0] == 2
+    assert bash(f"mkdir -p {repo}/media")[0] == 0
+    assert bash(f"mkdir {root}/projector")[0] == 0
+    assert bash(f"cp -r {repo}/a.txt {root}/proj_scratch")[0] == 2
+    assert bash(f"mv a.txt {root}/proj-old/")[0] == 2
+    assert bash(f"cp a.txt {root}/keep-me/")[0] == 0
+    assert bash(f"echo hi && mkdir {root}/proj-x")[0] == 2
+    assert write(root / "proj-media" / "v.mp4")[0] == 2
+    assert write(root / "proj-notes.md")[0] == 2
+    assert write(repo / "media" / "v.mp4")[0] == 0
+    assert write(root / "keep-me" / "f")[0] == 0
+    assert write("/tmp/proj-media/f")[0] == 0
+    assert bash("echo 'unterminated")[0] == 0
+    assert bash("ls")[0] == 0
+    assert run("project_layout_guard.py", {"tool_name": "Read", "tool_input": {}}, env)[0] == 0
+    assert run("project_layout_guard.py", {}, env)[0] == 0
+    shutil.rmtree(root, ignore_errors=True)
+
+
 def test_no_em_dash():
     dash = f"a {chr(0x2014)} b"
     assert run("no_em_dash.py", {"tool_name": "Write", "tool_input": {"file_path": "x", "content": dash}})[0] == 2

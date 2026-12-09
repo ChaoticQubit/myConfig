@@ -70,6 +70,15 @@
         ]
       },
       {
+        "matcher": "Bash|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/project_layout_guard.py\""
+          }
+        ]
+      },
+      {
         "hooks": [
           {
             "type": "command",
