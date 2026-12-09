@@ -45,7 +45,7 @@ if is_windows then
 end
 
 if is_macos then
-	config.default_prog = { "/usr/bin/env", "-u", "HERDR_ENV", "/bin/zsh", "-lc", "exec herdr" }
+	config.default_prog = { "/usr/bin/env", "-u", "HERDR_ENV", "/bin/zsh", "-lc", "exec /opt/homebrew/bin/herdr" }
 	config.window_background_opacity = 0.8
 	config.macos_window_background_blur = 50
 	config.window_frame.font_size = 13.0
