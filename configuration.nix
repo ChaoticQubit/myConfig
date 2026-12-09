@@ -102,7 +102,7 @@
     onActivation.upgrade = true;
     onActivation.extraFlags = [ "--force" ];
     casks = [
-      "wezterm"
+      "wezterm@nightly"
       "claude-code@latest"
       "codex"
       "libracoder/kiri/kiri"
