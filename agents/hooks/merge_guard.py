@@ -1,10 +1,13 @@
-"""PreToolUse Bash hook: allow `gh pr merge` only for a truthfully scored low or medium PR.
+"""PreToolUse Bash hook: allow `gh pr merge` only for a truthfully scored PR.
 
-Input: hook JSON on stdin (cwd, tool_input.command). Reads the PR body,
-files and labels through gh. Requires a Scorecard with Risk low or medium that
-is not below the tier the changed paths imply (recomputed with pr_score),
-at most 10 files, CodeRabbit and security-audit run IDs, Tests green, and a
-matching risk label. Exit 2 with the reason on stderr otherwise.
+Input: hook JSON on stdin (cwd, tool_input.command). Reads the PR body, files,
+labels and base branch through gh. Requires a Scorecard (the `## Scorecard`
+section only) with Risk low or medium, not below the tier the changed paths
+imply, at most 10 files, CodeRabbit and security-audit run IDs, Tests green and
+a matching risk label. A high PR passes only when the project opts in with
+`.claude/merge-policy.json` (`{"high_into": "release/"}`), the base starts with
+that prefix and is not main or master, and the card says `Highs re-checked: yes`.
+Critical never passes. Exit 2 with the reason on stderr otherwise.
 """
 import json
 import os
@@ -26,13 +29,32 @@ def pr_ref(args):
     return None
 
 
+def scorecard(body):
+    """Return the text of the `## Scorecard` section, or an empty string."""
+    m = re.search(r"^## Scorecard[ \t]*$(.*?)(?=^## |\Z)", body, re.M | re.S)
+    return m.group(1) if m else ""
+
+
 def field(body, name):
-    """Return the value after `name:` on its own line of the scorecard, or None."""
-    m = re.search(rf"^{re.escape(name)}:\s*(\S.*)$", body, re.M)
+    """Return the value after `name:` on its own line of the scorecard section, or None."""
+    m = re.search(rf"^{re.escape(name)}:\s*(\S.*)$", scorecard(body), re.M)
     return m.group(1).strip() if m else None
 
 
-def refusal(info):
+def high_prefix(cwd):
+    """Return the `high_into` branch prefix from the project's merge policy, or None."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True)
+    if top.returncode != 0:
+        return None
+    try:
+        with open(os.path.join(top.stdout.strip(), ".claude", "merge-policy.json")) as f:
+            prefix = json.load(f).get("high_into")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return prefix if isinstance(prefix, str) and prefix else None
+
+
+def refusal(info, prefix=None):
     """Return the reason a PR may not be merged by the agent, or None when it may."""
     body = info.get("body", "")
     declared = (field(body, "Risk") or "").split()[:1]
@@ -45,8 +67,14 @@ def refusal(info):
         floor = pr_score.raise_to(floor, pr_score.path_tier(path, False))
     if pr_score.TIERS.index(tier) < pr_score.TIERS.index(floor):
         return f"scorecard says {tier} but the changed paths imply at least {floor}"
-    if tier in ("high", "critical"):
-        return f"risk {tier} needs a human reviewer; do not merge"
+    if tier == "critical":
+        return "risk critical needs a human reviewer; do not merge"
+    if tier == "high":
+        base = info.get("baseRefName") or ""
+        if not (prefix and base.startswith(prefix) and base not in ("main", "master")):
+            return "risk high needs a human reviewer; do not merge"
+        if (field(body, "Highs re-checked") or "").lower() != "yes":
+            return "risk high needs a human reviewer unless the scorecard says Highs re-checked: yes"
     if len(paths) > pr_score.MAX_FILES:
         return f"PR changes more than {pr_score.MAX_FILES} files; split it"
     if not field(body, "CodeRabbit") or not field(body, "security-audit"):
@@ -65,14 +93,15 @@ def main():
     if not m:
         return 0
     ref = pr_ref(m.group(1))
-    args = [os.environ.get("GH_BIN", "gh"), "pr", "view"] + ([ref] if ref else []) + ["--json", "body,files,labels"]
-    p = subprocess.run(args, cwd=payload.get("cwd") or os.getcwd(), capture_output=True, text=True)
+    cwd = payload.get("cwd") or os.getcwd()
+    args = [os.environ.get("GH_BIN", "gh"), "pr", "view"] + ([ref] if ref else []) + ["--json", "body,files,labels,baseRefName"]
+    p = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
     try:
         info = json.loads(p.stdout)
     except ValueError:
         print("Blocked: could not read the PR to verify its scorecard.", file=sys.stderr)
         return 2
-    why = refusal(info)
+    why = refusal(info, high_prefix(cwd))
     if why:
         print(f"Blocked merge: {why}.", file=sys.stderr)
         return 2

@@ -290,6 +290,79 @@ def test_merge_guard():
     assert "pr view 12" in (d / "args").read_text()
 
 
+def test_merge_guard_high_policy():
+    d = make_repo()
+    (d / ".claude").mkdir()
+    data = d / "pr.json"
+    gh = make_exe(d / "gh", f"cat '{data}'\n")
+    env = {"GH_BIN": gh}
+
+    def card(tier="high", rechecked="yes", tests="green"):
+        text = f"## Scorecard\nRisk: {tier}\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: {tests}\n"
+        return text + (f"Highs re-checked: {rechecked}\n" if rechecked else "")
+
+    def pr(b, base="release/0.5", label="risk:high"):
+        data.write_text(json.dumps({"body": b, "files": [{"path": "f1"}], "labels": [{"name": label}], "baseRefName": base}))
+
+    def policy(text):
+        (d / ".claude" / "merge-policy.json").write_text(text)
+
+    merge = lambda: run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": "gh pr merge 12"}}, env)
+    pr(card())
+    assert merge()[0] == 2
+    policy('{"high_into": "release/"}')
+    assert merge()[0] == 0
+    pr(card(rechecked="YES"))
+    assert merge()[0] == 0
+    pr(card(rechecked=""))
+    assert merge()[0] == 2
+    pr(card(rechecked="no"))
+    assert merge()[0] == 2
+    pr(card(), base="main")
+    assert merge()[0] == 2
+    pr(card(), base="feature/x")
+    assert merge()[0] == 2
+    policy('{"high_into": ""}')
+    pr(card())
+    assert merge()[0] == 2
+    policy('{"high_into": "ma"}')
+    pr(card(), base="main")
+    assert merge()[0] == 2
+    policy("not json")
+    pr(card())
+    assert merge()[0] == 2
+    policy('{"high_into": "release/"}')
+    pr(card(tests="red"))
+    assert merge()[0] == 2
+    pr(card(), label="risk:medium")
+    assert merge()[0] == 2
+    pr(card("critical"), label="risk:critical")
+    assert merge()[0] == 2
+    pr(card("medium"), label="risk:medium")
+    assert merge()[0] == 0
+
+
+def test_merge_guard_scorecard_section():
+    d = Path(tempfile.mkdtemp())
+    data = d / "pr.json"
+    gh = make_exe(d / "gh", f"cat '{data}'\n")
+    env = {"GH_BIN": gh}
+    merge = lambda: run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": "gh pr merge 12"}}, env)
+
+    def pr(b):
+        data.write_text(json.dumps({"body": b, "files": [{"path": "README.md"}], "labels": [{"name": "risk:low"}]}))
+
+    card = "## Scorecard\nRisk: low\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: green\n"
+    pr("Tests: fail-first rows\n\n" + card)
+    assert merge()[0] == 0
+    pr("Tests: green\n\n" + card.replace("Tests: green", "Tests: red"))
+    assert merge()[0] == 2
+    pr(card + "\n## Notes\nTests: red\n")
+    assert merge()[0] == 0
+    pr("Risk: low\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: green\n")
+    assert merge()[0] == 2
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
