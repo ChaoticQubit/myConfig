@@ -124,7 +124,7 @@
       "pre-commit"
       "typst"
       "yt-dlp"
-      "whisper-cpp"
+      "whisper.cpp"
       "htop"
       "tmux"
       "gh"

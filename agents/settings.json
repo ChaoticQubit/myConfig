@@ -1,12 +1,71 @@
 {
   "env": {
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
-    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
     "CLAUDE_CODE_AUTO_CONNECT_IDE": "true",
-    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
   },
-  "model": "opus",
+  "model": "sonnet",
   "hooks": {
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rtk hook claude"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
         "hooks": [
@@ -45,6 +104,44 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -57,52 +154,55 @@
             "statusMessage": "Tracking caveman mode..."
           }
         ]
-      }
-    ],
-    "PreToolUse": [
+      },
       {
-        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "rtk hook claude"
+            "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
           }
         ]
       }
     ]
   },
   "enabledPlugins": {
-    "context-mode@context-mode": true,
-    "coderabbit@claude-plugins-official": false,
-    "ponytail@ponytail": false,
-    "software-practices@software-practices": true,
-    "deep-docs@deep-docs": true,
-    "superpowers@claude-plugins-official": true,
-    "i-have-adhd@i-have-adhd": true,
-    "taste-skill@taste-skill": true,
-    "session-modes@agent-mods": true,
-    "rust-analyzer-lsp@claude-plugins-official": true,
     "brag@brag": true,
+    "coderabbit@claude-plugins-official": false,
+    "context-mode@context-mode": true,
+    "deep-docs@deep-docs": true,
+    "i-have-adhd@i-have-adhd": true,
     "last30days@last30days-skill": true,
-    "pstack@cursor-plugins": true
+    "ponytail@ponytail": false,
+    "pstack@cursor-plugins": true,
+    "rust-analyzer-lsp@claude-plugins-official": true,
+    "session-modes@agent-mods": true,
+    "software-practices@software-practices": true,
+    "superpowers@claude-plugins-official": true,
+    "taste-skill@taste-skill": true
   },
   "extraKnownMarketplaces": {
+    "agent-mods": {
+      "source": {
+        "source": "directory",
+        "path": "/Users/chaoticqubit/myConfig/dotfiles/agents/marketplaces/agent-mods"
+      }
+    },
+    "brag": {
+      "source": {
+        "source": "github",
+        "repo": "latent-spaces/brag"
+      }
+    },
     "context-mode": {
       "source": {
         "source": "git",
         "url": "https://github.com/mksglu/context-mode.git"
       }
     },
-    "ponytail": {
+    "cursor-plugins": {
       "source": {
         "source": "github",
-        "repo": "DietrichGebert/ponytail"
-      }
-    },
-    "software-practices": {
-      "source": {
-        "source": "directory",
-        "path": "/Users/chaoticqubit/myConfig/dotfiles/agents/marketplaces/software-practices"
+        "repo": "cursor/plugins"
       }
     },
     "deep-docs": {
@@ -117,34 +217,28 @@
         "repo": "ayghri/i-have-adhd"
       }
     },
-    "taste-skill": {
-      "source": {
-        "source": "github",
-        "repo": "Leonxlnx/taste-skill"
-      }
-    },
-    "agent-mods": {
-      "source": {
-        "source": "directory",
-        "path": "/Users/chaoticqubit/myConfig/dotfiles/agents/marketplaces/agent-mods"
-      }
-    },
-    "brag": {
-      "source": {
-        "source": "github",
-        "repo": "latent-spaces/brag"
-      }
-    },
     "last30days-skill": {
       "source": {
         "source": "github",
         "repo": "mvanhorn/last30days-skill"
       }
     },
-    "cursor-plugins": {
+    "ponytail": {
       "source": {
         "source": "github",
-        "repo": "cursor/plugins"
+        "repo": "DietrichGebert/ponytail"
+      }
+    },
+    "software-practices": {
+      "source": {
+        "source": "directory",
+        "path": "/Users/chaoticqubit/myConfig/dotfiles/agents/marketplaces/software-practices"
+      }
+    },
+    "taste-skill": {
+      "source": {
+        "source": "github",
+        "repo": "Leonxlnx/taste-skill"
       }
     }
   },
@@ -153,17 +247,17 @@
     "claude-fable-5-1": {
       "effortLevel": "high"
     },
-    "claude-opus-5": {
-      "effortLevel": "high"
-    },
-    "claude-opus-5-5": {
-      "effortLevel": "high"
-    },
     "claude-fable-5-2": {
       "effortLevel": "high"
     },
     "claude-opus-4-6": {
       "effortLevel": "xhigh"
+    },
+    "claude-opus-5": {
+      "effortLevel": "high"
+    },
+    "claude-opus-5-5": {
+      "effortLevel": "medium"
     }
   },
   "advisorModel": "fable",

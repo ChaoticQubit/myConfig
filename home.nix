@@ -57,7 +57,18 @@ in
   fonts.fontconfig.enable = true;
   home.sessionVariables.EDITOR = "nvim";
 
-  home.activation.npmGlobals = config.lib.dag.entryAfter [ "writeBoundary" ] ''
+  home.activation.brewCerts = config.lib.dag.entryAfter [ "writeBoundary" ] ''
+    hmPath="$PATH"
+    export PATH="$PATH:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    for formula in $(brew list --formula -1 | grep '^openssl@'); do
+      if [ ! -s "$(brew --prefix)/etc/$formula/cert.pem" ]; then
+        run brew postinstall ca-certificates "$formula"
+      fi
+    done
+    export PATH="$hmPath"
+  '';
+
+  home.activation.npmGlobals = config.lib.dag.entryAfter [ "writeBoundary" "brewCerts" ] ''
     hmPath="$PATH"
     export PATH="$PATH:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     declared="${builtins.concatStringsSep " " npmGlobals}"
