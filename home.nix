@@ -4,7 +4,6 @@ let
   dotfiles = "${config.home.homeDirectory}/.dotfiles";
   managedState = "${config.home.homeDirectory}/.local/state/home-manager-managed";
   npmGlobals = [
-    "npm"
     "ccstatusline"
     "gh-axi"
     "tasks-axi"
@@ -52,7 +51,6 @@ in
     jq
     lazygit
     neovim
-    nerd-fonts.hack
   ];
   fonts.fontconfig.enable = true;
   home.sessionVariables.EDITOR = "nvim";

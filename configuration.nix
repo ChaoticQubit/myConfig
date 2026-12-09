@@ -1,4 +1,4 @@
-{ ... }:
+{ config, pkgs, ... }:
 
 {
   nix.enable = false;
@@ -74,6 +74,14 @@
     autoMigrate = true;
     user = "chaoticqubit";
   };
+  system.activationScripts.preActivation.text = ''
+    if [ -d /opt/homebrew ] && [ ! -d /opt/homebrew/libexec ]; then
+      mkdir -p /opt/homebrew/libexec
+      chown ${config.system.primaryUser}:admin /opt/homebrew/libexec
+      chmod 775 /opt/homebrew/libexec
+    fi
+  '';
+  fonts.packages = [ pkgs.nerd-fonts.hack ];
   homebrew = {
     enable = true;
     onActivation.cleanup = "uninstall"; # remove everything not listed here
