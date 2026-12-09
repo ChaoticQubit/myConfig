@@ -49,3 +49,6 @@ Skills that load on demand: `plan-doc`, `pr-gate`, `review-gate`, `sprint-loop`,
 - Before dynamic workflows, ultra code or swarm-style harness features beyond `swarm` workers: explain tradeoffs and get explicit approval.
 - A mistake made twice is not written as another line here. It goes through skill `lessons`: a guard, a test that fails on the real mistake, and an entry in `lessons/INDEX.md`, which a hook loads every session.
 - One task per session; `/clear` between unrelated tasks. Parallel work is 3 to 5 sessions in their own worktrees (`claude -w`).
+- One project, one folder. Worktrees live in `<repo>/.claude/worktrees/<name>`; media, demos and scratch live inside the project folder, never as a `<project>-<suffix>` sibling. Hook `project_layout_guard.py` blocks violations; `workflow/project_layout.py` lists them.
+- One task per agent: every task, plan, review or fix round gets a new agent with fresh context; a done agent is closed after its handoff.
+- Agents never delete their leftovers (backups, scratchpads, temp files, worktrees) by hand. They list them in a manifest, show the owner `workflow/cleanup.py show`, and run `cleanup.py apply --yes` after the owner's yes.

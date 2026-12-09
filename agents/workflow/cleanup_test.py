@@ -1,9 +1,12 @@
 """Runnable check for cleanup.py: python3 -I -B cleanup_test.py (builds its own temp roots)."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+BASES = []
 
 sys.path.insert(0, str(Path(__file__).parent))
 import cleanup
@@ -11,6 +14,7 @@ import cleanup
 
 def make_tree():
     base = Path(tempfile.mkdtemp()).resolve()
+    BASES.append(base)
     root = base / "root"
     (root / "backup-a").mkdir(parents=True)
     (root / "backup-a" / "f.txt").write_text("x")
@@ -71,6 +75,47 @@ def test_missing_path_is_reported():
     assert cleanup.run(manifest, apply=True, roots=[root])[0]["action"] == "missing"
 
 
+def git(*args, cwd):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def test_live_worktree_reports_uncommitted_and_is_pruned():
+    base, root, _ = make_tree()
+    repo = base / "main"
+    repo.mkdir()
+    git("init", "-q", cwd=repo)
+    (repo / "a.txt").write_text("a")
+    git("add", "a.txt", cwd=repo)
+    git("commit", "-qm", "a", cwd=repo)
+    wt = root / "wt"
+    git("worktree", "add", "-q", "-b", "side", str(wt), cwd=repo)
+    (wt / "new.txt").write_text("n")
+    manifest = base / "m.txt"
+    manifest.write_text(f"{wt}\n")
+    row = cleanup.run(manifest, apply=False, roots=[root])[0]
+    assert row["worktree"] and row["uncommitted"] == 1, row
+    cleanup.run(manifest, apply=True, roots=[root])
+    listed = subprocess.run(["git", "worktree", "list"], cwd=repo, capture_output=True, text=True).stdout
+    assert str(wt) not in listed and not wt.exists()
+
+
+def test_broken_worktree_link_reports_unknown():
+    base, root, _ = make_tree()
+    wt = root / "broken"
+    wt.mkdir()
+    (wt / ".git").write_text("gitdir: /nonexistent/.git/worktrees/broken\n")
+    manifest = base / "m.txt"
+    manifest.write_text(f"{wt}\n")
+    assert cleanup.run(manifest, apply=False, roots=[root])[0]["uncommitted"] == "unknown"
+
+
+def test_default_roots_refuse_the_temp_dir_itself():
+    base, _, _ = make_tree()
+    manifest = base / "m.txt"
+    manifest.write_text(f"{Path(tempfile.gettempdir()).resolve()}\n/private/var/folders\n")
+    assert all(r["action"].startswith("refused") for r in cleanup.run(manifest, apply=False))
+
+
 def test_cli_refuses_apply_without_yes():
     base, root, _ = make_tree()
     manifest = base / "m.txt"
@@ -81,7 +126,11 @@ def test_cli_refuses_apply_without_yes():
 
 
 if __name__ == "__main__":
-    for name, fn in sorted(globals().items()):
-        if name.startswith("test_"):
-            fn()
+    try:
+        for name, fn in sorted(globals().items()):
+            if name.startswith("test_"):
+                fn()
+    finally:
+        for base in BASES:
+            shutil.rmtree(base)
     print("ok")
