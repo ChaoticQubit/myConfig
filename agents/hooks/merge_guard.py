@@ -1,11 +1,11 @@
 """PreToolUse Bash hook: allow `gh pr merge` only for a truthfully scored PR.
 
 Input: hook JSON on stdin (cwd, tool_input.command). Reads the PR body, files,
-labels, base branch and head sha through gh. Requires a Scorecard (the
-`## Scorecard` section only) with Risk low or medium, not below the tier the
-changed paths imply, at most 10 files that are not marked linguist-generated at
-the PR head, CodeRabbit and security-audit run IDs, Tests green and a matching
-risk label. A high PR passes only when the project opts in with
+labels, base branch and the base and head shas through gh. Requires a Scorecard
+(the `## Scorecard` section only) with Risk low or medium, not below the tier
+the changed paths imply, at most 10 files that are not marked
+linguist-generated at both the PR base and the PR head, CodeRabbit and
+security-audit run IDs, Tests green and a matching risk label. A high PR passes only when the project opts in with
 `.claude/merge-policy.json` (`{"high_into": "release/"}`), the base starts with
 that prefix and is not main or master, and the card says `Highs re-checked: yes`.
 Critical never passes. Exit 2 with the reason on stderr otherwise.
@@ -63,7 +63,7 @@ def refusal(info, prefix=None, cwd=None):
     if tier not in pr_score.TIERS:
         return "no scorecard with a Risk line in the PR body"
     paths = [f.get("path", "") for f in info.get("files", [])]
-    generated = pr_score.generated_paths(paths, info.get("headRefOid"), cwd)
+    generated = pr_score.generated_paths(paths, info.get("headRefOid"), cwd, info.get("baseRefOid"))
     hand = [p for p in paths if p not in generated]
     floor = "low"
     for path in paths:
@@ -97,7 +97,7 @@ def main():
         return 0
     ref = pr_ref(m.group(1))
     cwd = payload.get("cwd") or os.getcwd()
-    args = [os.environ.get("GH_BIN", "gh"), "pr", "view"] + ([ref] if ref else []) + ["--json", "body,files,labels,baseRefName,headRefOid"]
+    args = [os.environ.get("GH_BIN", "gh"), "pr", "view"] + ([ref] if ref else []) + ["--json", "body,files,labels,baseRefName,headRefOid,baseRefOid"]
     p = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
     try:
         info = json.loads(p.stdout)

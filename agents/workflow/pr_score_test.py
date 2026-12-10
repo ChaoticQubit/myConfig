@@ -31,24 +31,41 @@ def git(cwd, *args):
 
 
 @contextlib.contextmanager
-def repo(attributes, working_tree_extra=""):
-    """Yield (path, head sha) for a temp repo whose head commits the given .gitattributes.
+def repo(base_tree, head_tree=None, working_tree_extra=""):
+    """Yield (path, base sha, head sha) for a temp repo with one commit per tree.
 
-    working_tree_extra is appended to .gitattributes after the commit, so it is
-    visible in the working tree but absent from the head tree.
+    A tree maps a path to its text, or is a string standing for that
+    .gitattributes text. The head commit holds head_tree, or base_tree again;
+    a path in the base tree and not in the head tree is deleted at the head.
+    working_tree_extra is appended to .gitattributes after the head commit, so
+    it is in the working tree and in neither tree.
     """
     d = tempfile.mkdtemp()
     try:
         git(d, "init", "-q", "-b", "main")
-        (Path(d) / ".gitattributes").write_text(attributes)
-        git(d, "add", "-A")
-        git(d, "commit", "-qm", "init")
-        head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-        assert len(head) in (40, 64), head
+        shas = []
+        for tree in (base_tree, base_tree if head_tree is None else head_tree):
+            if isinstance(tree, str):
+                tree = {".gitattributes": tree}
+            for stale in Path(d).iterdir():
+                if stale.name == ".git":
+                    continue
+                if stale.is_dir():
+                    shutil.rmtree(stale)
+                else:
+                    stale.unlink()
+            for path, text in tree.items():
+                full = Path(d) / path
+                full.parent.mkdir(parents=True, exist_ok=True)
+                full.write_text(text)
+            git(d, "add", "-A")
+            git(d, "commit", "-qm", "tree", "--allow-empty")
+            shas.append(subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip())
+        assert len(shas[1]) in (40, 64) and shas[0] != shas[1], shas
         if working_tree_extra:
             with open(Path(d) / ".gitattributes", "a") as f:
                 f.write(working_tree_extra)
-        yield d, head
+        yield d, shas[0], shas[1]
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -61,8 +78,8 @@ def hand_paths(n):
     return [f"crates/sdk/rust/src/hand{i}.rs" for i in range(n)]
 
 
-def scored(files, head, repo_path, **facts):
-    return pr_score.score({"files": files, "head": head, "repo": repo_path, **GREEN, **facts})
+def scored(files, head, repo_path, base=None, **facts):
+    return pr_score.score({"files": files, "head": head, "repo": repo_path, "base": base, **GREEN, **facts})
 
 
 def test_docs_and_tests_are_low():
@@ -143,8 +160,8 @@ def test_cli_roundtrip():
 
 def test_generated_files_do_not_count_against_the_cap():
     files = gen_paths(11) + hand_paths(9)
-    with repo(GEN_ATTR) as (d, head):
-        r = scored(files, head, d)
+    with repo(GEN_ATTR) as (d, base, head):
+        r = scored(files, head, d, base)
     assert r["files"] == 20
     assert r["generated_files"] == 11
     assert r["hand_files"] == 9
@@ -153,16 +170,16 @@ def test_generated_files_do_not_count_against_the_cap():
 
 def test_eleven_hand_written_files_fail_the_cap():
     files = gen_paths(11) + hand_paths(11)
-    with repo(GEN_ATTR) as (d, head):
-        r = scored(files, head, d)
+    with repo(GEN_ATTR) as (d, base, head):
+        r = scored(files, head, d, base)
     assert r["files"] == 22 and r["generated_files"] == 11 and r["hand_files"] == 11
     assert r["blocked"] and "split" in " ".join(r["reasons"])
 
 
 def test_marked_permissions_still_scores_critical():
     path = "crates/kernel/plugin_host/src/generated/permissions.rs"
-    with repo("crates/kernel/plugin_host/src/generated/** linguist-generated\n") as (d, head):
-        r = scored([path], head, d)
+    with repo("crates/kernel/plugin_host/src/generated/** linguist-generated\n") as (d, base, head):
+        r = scored([path], head, d, base)
     assert r["generated_files"] == 1 and r["hand_files"] == 0
     assert r["tier"] == "critical" and not r["auto_merge"]
 
@@ -170,8 +187,8 @@ def test_marked_permissions_still_scores_critical():
 def test_a_mark_only_in_the_working_tree_does_not_count():
     files = hand_paths(11)
     extra = "crates/sdk/rust/src/hand*.rs linguist-generated\n"
-    with repo(NO_ATTR, working_tree_extra=extra) as (d, head):
-        r = scored(files, head, d)
+    with repo(NO_ATTR, working_tree_extra=extra) as (d, base, head):
+        r = scored(files, head, d, base)
     assert r["generated_files"] == 0 and r["hand_files"] == 11
     assert r["blocked"] and "split" in " ".join(r["reasons"])
 
@@ -187,18 +204,18 @@ def test_only_a_set_mark_counts_as_generated():
         (NO_ATTR, 0),
     ]
     for attributes, expected in rows:
-        with repo(attributes) as (d, head):
-            r = scored(files, head, d)
+        with repo(attributes) as (d, base, head):
+            r = scored(files, head, d, base)
         assert r["generated_files"] == expected, attributes
         assert r["hand_files"] == 11 - expected, attributes
 
 
 def test_marks_resolve_from_a_subdirectory():
     files = gen_paths(11) + hand_paths(9)
-    with repo(GEN_ATTR) as (d, head):
+    with repo(GEN_ATTR) as (d, base, head):
         sub = Path(d) / "crates" / "sdk"
         sub.mkdir(parents=True)
-        r = scored(files, head, str(sub))
+        r = scored(files, head, str(sub), base)
     assert r["generated_files"] == 11 and r["hand_files"] == 9 and not r["blocked"]
 
 
@@ -210,9 +227,9 @@ def test_without_a_head_every_file_is_hand_written():
 
 def test_a_head_that_is_not_a_full_sha_fails_closed():
     files = gen_paths(11)
-    with repo(GEN_ATTR) as (d, head):
+    with repo(GEN_ATTR) as (d, base, head):
         for bad in ["main", head[:7], "", "--all", "HEAD", None, 7, head.upper()]:
-            r = scored(files, bad, d)
+            r = scored(files, bad, d, base)
             assert r["generated_files"] == 0, bad
             assert r["hand_files"] == 11, bad
 
@@ -221,20 +238,84 @@ def test_outside_a_git_repo_every_file_is_hand_written():
     files = gen_paths(11)
     missing = Path(tempfile.gettempdir()) / "pr-score-no-such-dir-9d2f1a"
     assert not missing.exists()
-    r = scored(files, "0" * 40, str(missing))
+    r = scored(files, "0" * 40, str(missing), "0" * 40)
     assert r["generated_files"] == 0 and r["hand_files"] == 11
 
 
 def test_an_unknown_head_sha_fails_closed():
     files = gen_paths(11)
-    with repo(GEN_ATTR) as (d, _head):
-        r = scored(files, "0" * 40, d)
+    with repo(GEN_ATTR) as (d, base, _head):
+        r = scored(files, "0" * 40, d, base)
     assert r["generated_files"] == 0 and r["hand_files"] == 11
 
 
+def test_a_mark_added_in_the_pr_does_not_exempt():
+    files = gen_paths(11)
+    with repo(NO_ATTR, GEN_ATTR) as (d, base, head):
+        r = scored(files, head, d, base)
+    assert r["generated_files"] == 0 and r["hand_files"] == 11
+    assert r["blocked"] and "split" in " ".join(r["reasons"])
+
+
+def test_a_mark_in_both_trees_exempts():
+    files = gen_paths(11) + hand_paths(9)
+    with repo(GEN_ATTR, GEN_ATTR) as (d, base, head):
+        r = scored(files, head, d, base)
+    assert r["generated_files"] == 11 and r["hand_files"] == 9 and not r["blocked"]
+
+
+def test_a_mark_removed_in_the_pr_does_not_exempt():
+    files = gen_paths(11)
+    with repo(GEN_ATTR, NO_ATTR) as (d, base, head):
+        r = scored(files, head, d, base)
+    assert r["generated_files"] == 0 and r["hand_files"] == 11 and r["blocked"]
+
+
+def test_a_nested_mark_added_in_the_pr_does_not_exempt():
+    files = hand_paths(11)
+    head_tree = {".gitattributes": NO_ATTR, "crates/sdk/rust/src/.gitattributes": "* linguist-generated\n"}
+    with repo(NO_ATTR, head_tree) as (d, base, head):
+        r = scored(files, head, d, base)
+    assert r["generated_files"] == 0 and r["hand_files"] == 11 and r["blocked"]
+
+
+def test_a_macro_added_in_the_pr_does_not_exempt():
+    files = hand_paths(11)
+    macro = "[attr]gen linguist-generated\ncrates/sdk/rust/src/** gen\n"
+    with repo(NO_ATTR, macro) as (d, base, head):
+        r = scored(files, head, d, base)
+    assert r["generated_files"] == 0 and r["hand_files"] == 11 and r["blocked"]
+
+
+def test_a_file_deleted_in_the_pr_still_counts_as_generated():
+    """capgen's drift check guards removals, so a marked path deleted by the PR stays exempt."""
+    files = gen_paths(11) + hand_paths(9)
+    base_tree = {p: "generated\n" for p in gen_paths(11)}
+    base_tree[".gitattributes"] = GEN_ATTR
+    with repo(base_tree, GEN_ATTR) as (d, base, head):
+        r = scored(files, head, d, base)
+    assert r["generated_files"] == 11 and r["hand_files"] == 9 and not r["blocked"]
+
+
+def test_without_a_base_nothing_counts_as_generated():
+    files = gen_paths(11)
+    with repo(GEN_ATTR) as (d, _base, head):
+        r = pr_score.score({"files": files, "head": head, "repo": d, **GREEN})
+    assert r["generated_files"] == 0 and r["hand_files"] == 11 and r["blocked"]
+
+
+def test_a_base_that_is_not_a_full_sha_fails_closed():
+    files = gen_paths(11)
+    with repo(GEN_ATTR) as (d, base, head):
+        for bad in ["main", base[:7], "", "--all", "HEAD", None, 7, base.upper(), "0" * 40]:
+            r = scored(files, head, d, bad)
+            assert r["generated_files"] == 0, bad
+            assert r["hand_files"] == 11, bad
+
+
 def test_generated_paths_only_returns_files_it_was_given():
-    with repo(GEN_ATTR) as (d, head):
-        marked = pr_score.generated_paths(gen_paths(3) + hand_paths(2), head, d)
+    with repo(GEN_ATTR) as (d, base, head):
+        marked = pr_score.generated_paths(gen_paths(3) + hand_paths(2), head, d, base)
     assert marked == set(gen_paths(3))
 
 
@@ -263,45 +344,45 @@ def apply_env(values):
 
 def test_a_local_info_attributes_file_does_not_count():
     files = hand_paths(11)
-    with repo(NO_ATTR) as (d, head):
+    with repo(NO_ATTR) as (d, base, head):
         (Path(d) / ".git" / "info").mkdir(exist_ok=True)
         (Path(d) / ".git" / "info" / "attributes").write_text(LOCAL_MARK)
-        r = scored(files, head, d)
+        r = scored(files, head, d, base)
     assert r["generated_files"] == 0 and r["hand_files"] == 11
     assert r["blocked"] and "split" in " ".join(r["reasons"])
 
 
 def test_a_core_attributes_file_does_not_count():
     files = hand_paths(11)
-    with repo(NO_ATTR) as (d, head):
+    with repo(NO_ATTR) as (d, base, head):
         local = Path(d) / "local-attributes"
         local.write_text(LOCAL_MARK)
         git(d, "config", "core.attributesFile", str(local))
-        r = scored(files, head, d)
+        r = scored(files, head, d, base)
         with environment(GIT_CONFIG_GLOBAL=str(local)):
-            through_global = scored(files, head, d)
+            through_global = scored(files, head, d, base)
     assert r["generated_files"] == 0 and r["hand_files"] == 11
     assert through_global["generated_files"] == 0 and through_global["hand_files"] == 11
 
 
 def test_a_home_attributes_file_does_not_count():
     files = hand_paths(11)
-    with repo(NO_ATTR) as (d, head):
+    with repo(NO_ATTR) as (d, base, head):
         home = Path(d) / "home"
         (home / ".config" / "git").mkdir(parents=True)
         (home / ".config" / "git" / "attributes").write_text(LOCAL_MARK)
         with environment(HOME=str(home), XDG_CONFIG_HOME=None):
-            r = scored(files, head, d)
+            r = scored(files, head, d, base)
         with environment(HOME=str(home), XDG_CONFIG_HOME=str(home / ".config")):
-            through_xdg = scored(files, head, d)
+            through_xdg = scored(files, head, d, base)
     assert r["generated_files"] == 0 and r["hand_files"] == 11
     assert through_xdg["generated_files"] == 0 and through_xdg["hand_files"] == 11
 
 
 def test_marks_match_case_sensitively():
     files = [f"crates/sdk/rust/src/Generated/g{i}.rs" for i in range(11)]
-    with repo(GEN_ATTR) as (d, head):
-        r = scored(files, head, d)
+    with repo(GEN_ATTR) as (d, base, head):
+        r = scored(files, head, d, base)
     assert r["generated_files"] == 0 and r["hand_files"] == 11
     assert r["blocked"] and "split" in " ".join(r["reasons"])
 
@@ -327,29 +408,40 @@ def test_generated_paths_fails_closed_when_git_misbehaves():
         r"printf 'other.rs\0linguist-generated\0set\0'",
         r"printf '%s\0other-attr\0set\0'" % gen_paths(1)[0],
     ]
-    with repo(GEN_ATTR) as (d, head):
-        assert pr_score.generated_paths(gen_paths(1), head, d) == set(gen_paths(1))
+    with repo(GEN_ATTR) as (d, base, head):
+        assert pr_score.generated_paths(gen_paths(1), head, d, base) == set(gen_paths(1))
         for body in rows:
             with environment(PATH=fake_git(d, body)):
-                assert pr_score.generated_paths(gen_paths(1), head, d) == set(), body
+                assert pr_score.generated_paths(gen_paths(1), head, d, base) == set(), body
 
 
 CARD = "## Scorecard\nRisk: medium\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: green\n"
 
 
-def pr_info(paths, head):
+def pr_info(paths, head, base):
     info = {"body": CARD, "files": [{"path": p} for p in paths], "labels": [{"name": "risk:medium"}]}
     if head is not None:
         info["headRefOid"] = head
+    if base is not None:
+        info["baseRefOid"] = base
     return info
 
 
 def test_merge_guard_counts_only_hand_written_files():
-    with repo(GEN_ATTR) as (d, head):
-        assert merge_guard.refusal(pr_info(gen_paths(11) + hand_paths(9), head), cwd=d) is None
-        why = merge_guard.refusal(pr_info(gen_paths(11) + hand_paths(11), head), cwd=d)
+    with repo(GEN_ATTR) as (d, base, head):
+        assert merge_guard.refusal(pr_info(gen_paths(11) + hand_paths(9), head, base), cwd=d) is None
+        why = merge_guard.refusal(pr_info(gen_paths(11) + hand_paths(11), head, base), cwd=d)
         assert why and "hand-written" in why, why
-        why = merge_guard.refusal(pr_info(gen_paths(11) + hand_paths(9), None), cwd=d)
+        why = merge_guard.refusal(pr_info(gen_paths(11) + hand_paths(9), None, base), cwd=d)
+        assert why and "hand-written" in why, why
+
+
+def test_merge_guard_needs_the_mark_at_the_base_too():
+    files = gen_paths(11) + hand_paths(9)
+    with repo(GEN_ATTR) as (d, base, head):
+        assert merge_guard.refusal(pr_info(files, head, None), cwd=d), "no base must fail closed"
+    with repo(NO_ATTR, GEN_ATTR) as (d, base, head):
+        why = merge_guard.refusal(pr_info(files, head, base), cwd=d)
         assert why and "hand-written" in why, why
 
 
@@ -359,17 +451,17 @@ def make_exe(path, body):
     return str(path)
 
 
-def test_merge_guard_cli_asks_gh_for_the_head_and_scores_at_the_payload_cwd():
-    """The hook must read headRefOid through gh and resolve marks at the payload cwd."""
-    with repo(GEN_ATTR) as (d, head):
+def test_merge_guard_cli_asks_gh_for_the_shas_and_scores_at_the_payload_cwd():
+    """The hook must read the base and head shas through gh and resolve marks at the payload cwd."""
+    with repo(GEN_ATTR) as (d, base, head):
         data = Path(d) / "pr.json"
         logged = Path(d) / "args"
         gh = make_exe(Path(d) / "fake-gh", f"echo \"$@\" > '{logged}'\ncat '{data}'\n")
         paths = gen_paths(11) + hand_paths(9)
         hook = Path(__file__).parent.parent / "hooks" / "merge_guard.py"
 
-        def run_hook(head_value):
-            data.write_text(json.dumps(pr_info(paths, head_value)))
+        def run_hook(head_value, base_value=base):
+            data.write_text(json.dumps(pr_info(paths, head_value, base_value)))
             payload = {"tool_name": "Bash", "cwd": d, "tool_input": {"command": "gh pr merge 12 --squash"}}
             return subprocess.run(
                 [sys.executable, str(hook)], input=json.dumps(payload), capture_output=True,
@@ -378,10 +470,15 @@ def test_merge_guard_cli_asks_gh_for_the_head_and_scores_at_the_payload_cwd():
 
         allowed = run_hook(head)
         assert allowed.returncode == 0, allowed.stderr
-        assert "headRefOid" in logged.read_text()
+        asked = logged.read_text()
+        for field in ["headRefOid", "baseRefOid"]:
+            assert field in asked, asked
         refused = run_hook(None)
         assert refused.returncode == 2
         assert "hand-written" in refused.stderr, refused.stderr
+        no_base = run_hook(head, None)
+        assert no_base.returncode == 2
+        assert "hand-written" in no_base.stderr, no_base.stderr
 
 
 if __name__ == "__main__":

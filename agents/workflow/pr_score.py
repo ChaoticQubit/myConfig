@@ -1,12 +1,15 @@
 """Score a pull request's risk tier and merge eligibility.
 
-Input: JSON on stdin with `files` (list of paths), the optional `head` (the
-PR head sha) and `repo` (a path inside the repo), and boolean facts
+Input: JSON on stdin with `files` (list of paths), the optional `base` and
+`head` (the PR base and head shas, in full hex), `repo` (a path inside the
+repo), and boolean facts
 (tests_green, tests_cover_change, blast_outside, shared_state,
 destructive_migration, review_tool_missing, touches_money,
 unresolved_critical_high, behavior_neutral_proven). Output: JSON with tier,
 blocked, auto_merge, reasons, files, hand_files, generated_files. The file cap
-counts hand-written files; the tier is computed over every path.
+counts hand-written files; the tier is computed over every path. A file counts
+as generated only when it is marked at both the base and the head, so without
+`base` every file counts as hand-written.
 Exit 0 on success, 1 on malformed input.
 """
 import json
@@ -125,22 +128,23 @@ def marked_paths(files, rev, objects):
     return marked
 
 
-def generated_paths(files, head, repo=None):
-    """Return the subset of files marked linguist-generated at a head tree.
+def generated_paths(files, head, repo=None, base=None):
+    """Return the subset of files marked linguist-generated at both base and head.
 
-    Reads the mark from the committed tree, so a mark that exists only in the
-    working tree or in a local attributes file never counts. Returns an empty
-    set when head is not a full sha, git fails, or the output does not parse,
-    so every path then counts as hand-written.
+    Reads the mark from the committed trees, so a mark that exists only in the
+    working tree or in a local attributes file never counts, and a mark added
+    by the PR itself does not exempt the PR's own files. Returns an empty set
+    when either revision is not a full sha, git fails, or the output does not
+    parse, so every path then counts as hand-written.
     """
     assert isinstance(files, (list, tuple)), "files must be a sequence"
     wanted = [f for f in files if isinstance(f, str) and f and "\0" not in f]
-    if not wanted or not isinstance(head, str):
+    if not wanted or not isinstance(head, str) or not isinstance(base, str):
         return set()
     objects = objects_dir(repo)
     if objects is None:
         return set()
-    marked = marked_paths(wanted, head, objects)
+    marked = marked_paths(wanted, base, objects) & marked_paths(wanted, head, objects)
     assert marked <= set(wanted), "marks must come from the files asked about"
     return marked
 
@@ -148,7 +152,7 @@ def generated_paths(files, head, repo=None):
 def score(facts):
     """Return {tier, blocked, auto_merge, reasons, files, hand_files, generated_files}."""
     files = facts.get("files", [])
-    generated = generated_paths(files, facts.get("head"), facts.get("repo"))
+    generated = generated_paths(files, facts.get("head"), facts.get("repo"), facts.get("base"))
     assert generated <= set(files), "generated paths must come from the PR's files"
     hand = [f for f in files if f not in generated]
     reasons = []
