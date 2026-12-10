@@ -1,11 +1,13 @@
 """PreToolUse Bash hook: allow `gh pr merge` only for a truthfully scored PR.
 
 Input: hook JSON on stdin (cwd, tool_input.command). Reads the PR body, files,
-labels, base branch and the base and head shas through gh. Requires a Scorecard
-(the `## Scorecard` section only) with Risk low or medium, not below the tier
-the changed paths imply, at most 10 files that are not marked
-linguist-generated at both the PR base and the PR head, CodeRabbit and
-security-audit run IDs, Tests green and a matching risk label. A high PR passes only when the project opts in with
+changed-file count, labels, base branch and the base and head shas through gh.
+Refuses when gh lists fewer files than it counts, because gh lists at most 100.
+Requires a Scorecard (the `## Scorecard` section only) with Risk low or medium,
+not below the tier the changed paths imply, at most 10 files that are not
+marked linguist-generated at both the PR base and the PR head, CodeRabbit and
+security-audit run IDs, Tests green and a matching risk label. A renamed or
+copied file never counts as generated. A high PR passes only when the project opts in with
 `.claude/merge-policy.json` (`{"high_into": "release/"}`), the base starts with
 that prefix and is not main or master, and the card says `Highs re-checked: yes`.
 Critical never passes. Exit 2 with the reason on stderr otherwise.
@@ -20,6 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 import pr_score
 
 MERGE = re.compile(r"\bgh(?:-axi)?\s+pr\s+merge\b((?:\s+\S+)*)")
+EXEMPT_CHANGES = ("ADDED", "MODIFIED", "DELETED")
 
 
 def pr_ref(args):
@@ -55,6 +58,29 @@ def high_prefix(cwd):
     return prefix if isinstance(prefix, str) and prefix else None
 
 
+def unreadable(info, cwd):
+    """Return a note naming the PR shas this checkout cannot read, or an empty string.
+
+    A missing or unfetched base or head makes every file count as hand-written,
+    which reads like a real cap breach without the note.
+    """
+    missing = []
+    for name in ("baseRefOid", "headRefOid"):
+        sha = info.get(name)
+        if not isinstance(sha, str) or not pr_score.FULL_SHA.match(sha):
+            missing.append(f"gh gave no {name}")
+            continue
+        try:
+            found = subprocess.run(["git", "cat-file", "-e", sha + "^{commit}"], cwd=cwd, capture_output=True)
+        except OSError:
+            return ""
+        if found.returncode != 0:
+            missing.append(f"{name} {sha[:12]} is not in this checkout")
+    if not missing:
+        return ""
+    return f" (no file counts as generated: {', '.join(missing)}; fetch it and re-run)"
+
+
 def refusal(info, prefix=None, cwd=None):
     """Return the reason a PR may not be merged by the agent, or None when it may."""
     body = info.get("body", "")
@@ -62,8 +88,15 @@ def refusal(info, prefix=None, cwd=None):
     tier = declared[0] if declared else None
     if tier not in pr_score.TIERS:
         return "no scorecard with a Risk line in the PR body"
-    paths = [f.get("path", "") for f in info.get("files", [])]
-    generated = pr_score.generated_paths(paths, info.get("headRefOid"), cwd, info.get("baseRefOid"))
+    files = info.get("files", [])
+    paths = [f.get("path", "") for f in files]
+    changed = info.get("changedFiles")
+    if not isinstance(changed, int) or isinstance(changed, bool):
+        return "the PR JSON has no changedFiles count, so the file list cannot be trusted"
+    if changed != len(paths):
+        return f"gh listed {len(paths)} of the PR's {changed} changed files; score it from a full list"
+    exempt = [f.get("path", "") for f in files if f.get("changeType") in EXEMPT_CHANGES]
+    generated = pr_score.generated_paths(exempt, info.get("headRefOid"), cwd, info.get("baseRefOid"))
     hand = [p for p in paths if p not in generated]
     floor = "low"
     for path in paths:
@@ -79,7 +112,7 @@ def refusal(info, prefix=None, cwd=None):
         if (field(body, "Highs re-checked") or "").lower() != "yes":
             return "risk high needs a human reviewer unless the scorecard says Highs re-checked: yes"
     if len(hand) > pr_score.MAX_FILES:
-        return f"PR changes {len(hand)} hand-written files, more than {pr_score.MAX_FILES}; split it"
+        return f"PR changes {len(hand)} hand-written files, more than {pr_score.MAX_FILES}; split it{unreadable(info, cwd)}"
     if not field(body, "CodeRabbit") or not field(body, "security-audit"):
         return "scorecard lacks a CodeRabbit or security-audit run ID"
     if (field(body, "Tests") or "").lower() != "green":
@@ -90,18 +123,17 @@ def refusal(info, prefix=None, cwd=None):
     return None
 
 
-def main():
-    payload = json.load(sys.stdin)
-    m = MERGE.search(payload.get("tool_input", {}).get("command", ""))
-    if not m:
-        return 0
-    ref = pr_ref(m.group(1))
+def decide(payload, ref):
+    """Return 0 when the agent may merge the PR, or 2 after printing why it may not."""
     cwd = payload.get("cwd") or os.getcwd()
-    args = [os.environ.get("GH_BIN", "gh"), "pr", "view"] + ([ref] if ref else []) + ["--json", "body,files,labels,baseRefName,headRefOid,baseRefOid"]
+    fields = "body,files,changedFiles,labels,baseRefName,headRefOid,baseRefOid"
+    args = [os.environ.get("GH_BIN", "gh"), "pr", "view"] + ([ref] if ref else []) + ["--json", fields]
     p = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
     try:
         info = json.loads(p.stdout)
     except ValueError:
+        info = None
+    if not isinstance(info, dict):
         print("Blocked: could not read the PR to verify its scorecard.", file=sys.stderr)
         return 2
     why = refusal(info, high_prefix(cwd), cwd)
@@ -109,6 +141,18 @@ def main():
         print(f"Blocked merge: {why}.", file=sys.stderr)
         return 2
     return 0
+
+
+def main():
+    payload = json.load(sys.stdin)
+    m = MERGE.search(payload.get("tool_input", {}).get("command", ""))
+    if not m:
+        return 0
+    try:
+        return decide(payload, pr_ref(m.group(1)))
+    except Exception as err:
+        print(f"Blocked merge: the scorecard check raised {type(err).__name__}.", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

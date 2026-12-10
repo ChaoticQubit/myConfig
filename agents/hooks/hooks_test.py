@@ -259,8 +259,13 @@ def test_merge_guard():
         card += "CodeRabbit: cr-1\nsecurity-audit: sa-1\n" if rev else "CodeRabbit: cr-1\n"
         return card + f"Tests: {tests}\n"
 
-    def pr(b, nfiles=5, label="risk:medium"):
-        data.write_text(json.dumps({"body": b, "files": [{"path": f"f{i}"} for i in range(nfiles)], "labels": [{"name": label}]}))
+    def pr(b, nfiles=5, label="risk:medium", changed=None):
+        data.write_text(json.dumps({
+            "body": b,
+            "files": [{"path": f"f{i}", "changeType": "MODIFIED"} for i in range(nfiles)],
+            "changedFiles": nfiles if changed is None else changed,
+            "labels": [{"name": label}],
+        }))
 
     merge = lambda cmd="gh pr merge 12 --squash": run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": cmd}}, env)
     pr(body())
@@ -282,10 +287,21 @@ def test_merge_guard():
     assert merge()[0] == 2
     pr("no scorecard here")
     assert merge()[0] == 2
-    data.write_text(json.dumps({"body": body("low"), "files": [{"path": "src/auth/login.py"}], "labels": [{"name": "risk:low"}]}))
+    pr(body(), changed=101)
+    code, _, err = merge()
+    assert code == 2 and "full list" in err, err
+    pr(body(), changed="many")
+    assert merge()[0] == 2
+    data.write_text(json.dumps({
+        "body": body("low"), "files": [{"path": "src/auth/login.py", "changeType": "MODIFIED"}],
+        "changedFiles": 1, "labels": [{"name": "risk:low"}],
+    }))
     code, _, err = merge()
     assert code == 2 and "critical" in err
-    data.write_text(json.dumps({"body": body("low"), "files": [{"path": "README.md"}], "labels": [{"name": "risk:low"}]}))
+    data.write_text(json.dumps({
+        "body": body("low"), "files": [{"path": "README.md", "changeType": "MODIFIED"}],
+        "changedFiles": 1, "labels": [{"name": "risk:low"}],
+    }))
     assert merge("gh pr merge --squash 12")[0] == 0
     assert "pr view 12" in (d / "args").read_text()
 
@@ -302,7 +318,10 @@ def test_merge_guard_high_policy():
         return text + (f"Highs re-checked: {rechecked}\n" if rechecked else "")
 
     def pr(b, base="release/0.5", label="risk:high"):
-        data.write_text(json.dumps({"body": b, "files": [{"path": "f1"}], "labels": [{"name": label}], "baseRefName": base}))
+        data.write_text(json.dumps({
+            "body": b, "files": [{"path": "f1", "changeType": "MODIFIED"}], "changedFiles": 1,
+            "labels": [{"name": label}], "baseRefName": base,
+        }))
 
     def policy(text):
         (d / ".claude" / "merge-policy.json").write_text(text)
@@ -350,7 +369,10 @@ def test_merge_guard_scorecard_section():
     merge = lambda: run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": "gh pr merge 12"}}, env)
 
     def pr(b):
-        data.write_text(json.dumps({"body": b, "files": [{"path": "README.md"}], "labels": [{"name": "risk:low"}]}))
+        data.write_text(json.dumps({
+            "body": b, "files": [{"path": "README.md", "changeType": "MODIFIED"}],
+            "changedFiles": 1, "labels": [{"name": "risk:low"}],
+        }))
 
     card = "## Scorecard\nRisk: low\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: green\n"
     pr("Tests: fail-first rows\n\n" + card)

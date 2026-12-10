@@ -418,8 +418,13 @@ def test_generated_paths_fails_closed_when_git_misbehaves():
 CARD = "## Scorecard\nRisk: medium\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: green\n"
 
 
-def pr_info(paths, head, base):
-    info = {"body": CARD, "files": [{"path": p} for p in paths], "labels": [{"name": "risk:medium"}]}
+def pr_info(paths, head, base, change="MODIFIED", changed=None, card=CARD):
+    info = {
+        "body": card,
+        "files": [{"path": p, "changeType": change} for p in paths],
+        "changedFiles": len(paths) if changed is None else changed,
+        "labels": [{"name": "risk:medium"}],
+    }
     if head is not None:
         info["headRefOid"] = head
     if base is not None:
@@ -445,10 +450,80 @@ def test_merge_guard_needs_the_mark_at_the_base_too():
         assert why and "hand-written" in why, why
 
 
+def test_merge_guard_refuses_a_truncated_file_list():
+    """gh lists at most 100 files, so a count above the listed paths hides the rest."""
+    paths = gen_paths(100)
+    with repo(GEN_ATTR) as (d, base, head):
+        assert merge_guard.refusal(pr_info(paths, head, base), cwd=d) is None
+        why = merge_guard.refusal(pr_info(paths, head, base, changed=101), cwd=d)
+        assert why and "full list" in why, why
+        info = pr_info(paths, head, base)
+        del info["changedFiles"]
+        why = merge_guard.refusal(info, cwd=d)
+        assert why and "changedFiles" in why, why
+        why = merge_guard.refusal(pr_info(paths, head, base, changed=True), cwd=d)
+        assert why and "changedFiles" in why, why
+
+
+def test_merge_guard_counts_a_renamed_file_as_hand_written():
+    paths = gen_paths(11)
+    with repo(GEN_ATTR) as (d, base, head):
+        for change in ["RENAMED", "COPIED", "CHANGED", None]:
+            why = merge_guard.refusal(pr_info(paths, head, base, change=change), cwd=d)
+            assert why and "hand-written" in why, change
+        for change in ["ADDED", "MODIFIED", "DELETED"]:
+            assert merge_guard.refusal(pr_info(paths, head, base, change=change), cwd=d) is None, change
+
+
+def test_merge_guard_floor_reads_marked_paths_too():
+    """A marked path still sets the tier, so a critical one may not merge on a medium card."""
+    paths = [f"{GEN_DIR}/permissions.rs"] + gen_paths(3)
+    with repo(GEN_ATTR) as (d, base, head):
+        why = merge_guard.refusal(pr_info(paths, head, base), cwd=d)
+    assert why and "critical" in why, why
+
+
+def test_merge_guard_names_a_sha_it_cannot_read():
+    paths = hand_paths(11)
+    with repo(NO_ATTR) as (d, base, head):
+        why = merge_guard.refusal(pr_info(paths, "0" * 40, base), cwd=d)
+        assert why and "not in this checkout" in why, why
+        why = merge_guard.refusal(pr_info(paths, head, base), cwd=d)
+        assert why and "not in this checkout" not in why, why
+
+
 def make_exe(path, body):
     path.write_text("#!/bin/sh\n" + body)
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
     return str(path)
+
+
+def test_merge_guard_cli_blocks_on_input_it_cannot_handle():
+    """A hook exit other than 2 lets the merge run, so bad PR JSON must still exit 2."""
+    with repo(GEN_ATTR) as (d, base, head):
+        data = Path(d) / "pr.json"
+        gh = make_exe(Path(d) / "fake-gh", f"cat '{data}'\n")
+        hook = Path(__file__).parent.parent / "hooks" / "merge_guard.py"
+
+        def run_hook(info):
+            data.write_text(json.dumps(info))
+            payload = {"tool_name": "Bash", "cwd": d, "tool_input": {"command": "gh pr merge 12 --squash"}}
+            return subprocess.run(
+                [sys.executable, str(hook)], input=json.dumps(payload), capture_output=True,
+                text=True, cwd=tempfile.gettempdir(), env={**os.environ, "GH_BIN": gh},
+            )
+
+        surrogate = pr_info(gen_paths(11) + hand_paths(9), head, base)
+        surrogate["files"].append({"path": f"{GEN_DIR}/\ud800.rs", "changeType": "MODIFIED"})
+        surrogate["changedFiles"] = len(surrogate["files"])
+        out = run_hook(surrogate)
+        assert out.returncode == 2, (out.returncode, out.stderr)
+        broken = pr_info(hand_paths(2), head, base)
+        broken["files"] = "not a list"
+        out = run_hook(broken)
+        assert out.returncode == 2, (out.returncode, out.stderr)
+        out = run_hook(["not", "an", "object"])
+        assert out.returncode == 2, (out.returncode, out.stderr)
 
 
 def test_merge_guard_cli_asks_gh_for_the_shas_and_scores_at_the_payload_cwd():
@@ -471,7 +546,7 @@ def test_merge_guard_cli_asks_gh_for_the_shas_and_scores_at_the_payload_cwd():
         allowed = run_hook(head)
         assert allowed.returncode == 0, allowed.stderr
         asked = logged.read_text()
-        for field in ["headRefOid", "baseRefOid"]:
+        for field in ["headRefOid", "baseRefOid", "changedFiles"]:
             assert field in asked, asked
         refused = run_hook(None)
         assert refused.returncode == 2
