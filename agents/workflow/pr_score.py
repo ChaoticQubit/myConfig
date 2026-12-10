@@ -10,9 +10,12 @@ counts hand-written files; the tier is computed over every path.
 Exit 0 on success, 1 on malformed input.
 """
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 TIERS = ["low", "medium", "high", "critical"]
 MAX_FILES = 10
@@ -51,30 +54,60 @@ def raise_to(current, floor):
     return TIERS[max(TIERS.index(current), TIERS.index(floor))]
 
 
-def generated_paths(files, head, repo=None):
-    """Return the subset of files marked linguist-generated at a head tree.
+def objects_dir(repo):
+    """Return the absolute path of the repo's shared object store, or None.
 
-    Reads the mark with `git check-attr --source <head>`, so a mark that exists
-    only in the working tree never counts. Only a set or true value counts.
-    Returns an empty set when head is not a full sha, git fails, or the output
-    does not parse, so every path then counts as hand-written.
+    Resolves to the common directory, so a linked worktree reads the same
+    objects as its main checkout.
     """
-    assert isinstance(files, (list, tuple)), "files must be a sequence"
-    if not isinstance(head, str) or not FULL_SHA.match(head):
-        return set()
-    wanted = [f for f in files if isinstance(f, str) and f and "\0" not in f]
-    if not wanted:
-        return set()
     try:
-        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=repo, capture_output=True, text=True)
-        if top.returncode != 0 or not top.stdout.strip():
-            return set()
-        done = subprocess.run(
-            ["git", "check-attr", "--source", head, "--stdin", "-z", ATTR],
-            cwd=top.stdout.strip(), input="\0".join(wanted) + "\0", capture_output=True, text=True,
+        found = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-path", "objects"],
+            cwd=repo, capture_output=True, text=True,
         )
     except OSError:
+        return None
+    path = found.stdout.strip()
+    return path if found.returncode == 0 and path else None
+
+
+def marked_paths(files, rev, objects):
+    """Return the subset of files marked linguist-generated in one revision's tree.
+
+    Runs check-attr in an empty git directory that borrows the repo's objects,
+    so only the revision's own committed .gitattributes count: no local source
+    (info/attributes, core.attributesFile, the home or the system file) can add
+    a mark, and patterns match case-sensitively. Only a set or true value
+    counts. Returns an empty set on any failure, so the caller fails closed.
+    """
+    if not isinstance(rev, str) or not FULL_SHA.match(rev):
         return set()
+    scratch = tempfile.mkdtemp(prefix="pr-score-attr-")
+    try:
+        empty = os.path.join(scratch, "empty")
+        gitdir = os.path.join(scratch, "gitdir")
+        os.makedirs(os.path.join(gitdir, "objects", "info"))
+        os.makedirs(os.path.join(gitdir, "refs"))
+        with open(os.path.join(gitdir, "HEAD"), "w") as f:
+            f.write("ref: refs/heads/main\n")
+        with open(os.path.join(gitdir, "objects", "info", "alternates"), "w") as f:
+            f.write(objects + "\n")
+        open(empty, "w").close()
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env["GIT_CONFIG_GLOBAL"] = empty
+        env["GIT_CONFIG_SYSTEM"] = empty
+        env["GIT_CONFIG_NOSYSTEM"] = "1"
+        env["GIT_ATTR_NOSYSTEM"] = "1"
+        done = subprocess.run(
+            ["git", "--git-dir", gitdir, "-c", "core.attributesFile=" + empty,
+             "-c", "core.ignorecase=false",
+             "check-attr", "--source", rev, "--stdin", "-z", ATTR],
+            input="\0".join(files) + "\0", capture_output=True, text=True, env=env,
+        )
+    except (OSError, UnicodeError, ValueError):
+        return set()
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
     if done.returncode != 0:
         return set()
     fields = done.stdout.split("\0")
@@ -82,13 +115,33 @@ def generated_paths(files, head, repo=None):
         fields.pop()
     if len(fields) % 3:
         return set()
-    known = set(wanted)
+    known = set(files)
     marked = set()
     for path, attr, value in zip(fields[::3], fields[1::3], fields[2::3]):
         if path not in known or attr != ATTR:
             return set()
         if value in GENERATED_VALUES:
             marked.add(path)
+    return marked
+
+
+def generated_paths(files, head, repo=None):
+    """Return the subset of files marked linguist-generated at a head tree.
+
+    Reads the mark from the committed tree, so a mark that exists only in the
+    working tree or in a local attributes file never counts. Returns an empty
+    set when head is not a full sha, git fails, or the output does not parse,
+    so every path then counts as hand-written.
+    """
+    assert isinstance(files, (list, tuple)), "files must be a sequence"
+    wanted = [f for f in files if isinstance(f, str) and f and "\0" not in f]
+    if not wanted or not isinstance(head, str):
+        return set()
+    objects = objects_dir(repo)
+    if objects is None:
+        return set()
+    marked = marked_paths(wanted, head, objects)
+    assert marked <= set(wanted), "marks must come from the files asked about"
     return marked
 
 

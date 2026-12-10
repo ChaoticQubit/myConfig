@@ -8,7 +8,7 @@ description: >-
 
 One PR per leaf group, into the release branch. At most 10 hand-written files, never larger: a PR over the cap is split before it is scored, and bigger work is a stack of small PRs each reviewable on its own by a human.
 
-A file marked `linguist-generated` in `.gitattributes` at the PR head does not count against the cap, because regenerating it is not review work. The tier is still computed over every path, so a generated `permissions.rs` keeps its PR critical. The mark is read with `git check-attr --source <head sha>`, never from the working tree, and only a set or `true` value counts. Any other value, and a mark added only in the working tree, counts as hand-written.
+A file marked `linguist-generated` in `.gitattributes` at the PR head does not count against the cap, because regenerating it is not review work. The tier is still computed over every path, so a generated `permissions.rs` keeps its PR critical. The mark is read from the committed tree with `git check-attr --source <head sha>`, run in an empty git directory that borrows the repo's objects, so only a committed `.gitattributes` counts: a mark in the working tree, in `.git/info/attributes`, in `core.attributesFile` or in the home or system attributes file never lifts the cap, and patterns match case-sensitively. Only a set or `true` value counts; any other value counts as hand-written.
 
 ## Tier
 

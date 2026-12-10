@@ -238,6 +238,102 @@ def test_generated_paths_only_returns_files_it_was_given():
     assert marked == set(gen_paths(3))
 
 
+LOCAL_MARK = "crates/sdk/rust/src/hand*.rs linguist-generated\n"
+
+
+@contextlib.contextmanager
+def environment(**values):
+    """Set environment variables for the block, unsetting those given as None."""
+    saved = {k: os.environ.get(k) for k in values}
+    try:
+        apply_env(values)
+        yield
+    finally:
+        apply_env(saved)
+
+
+def apply_env(values):
+    """Set each environment variable, removing those whose value is None."""
+    for key, value in values.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
+def test_a_local_info_attributes_file_does_not_count():
+    files = hand_paths(11)
+    with repo(NO_ATTR) as (d, head):
+        (Path(d) / ".git" / "info").mkdir(exist_ok=True)
+        (Path(d) / ".git" / "info" / "attributes").write_text(LOCAL_MARK)
+        r = scored(files, head, d)
+    assert r["generated_files"] == 0 and r["hand_files"] == 11
+    assert r["blocked"] and "split" in " ".join(r["reasons"])
+
+
+def test_a_core_attributes_file_does_not_count():
+    files = hand_paths(11)
+    with repo(NO_ATTR) as (d, head):
+        local = Path(d) / "local-attributes"
+        local.write_text(LOCAL_MARK)
+        git(d, "config", "core.attributesFile", str(local))
+        r = scored(files, head, d)
+        with environment(GIT_CONFIG_GLOBAL=str(local)):
+            through_global = scored(files, head, d)
+    assert r["generated_files"] == 0 and r["hand_files"] == 11
+    assert through_global["generated_files"] == 0 and through_global["hand_files"] == 11
+
+
+def test_a_home_attributes_file_does_not_count():
+    files = hand_paths(11)
+    with repo(NO_ATTR) as (d, head):
+        home = Path(d) / "home"
+        (home / ".config" / "git").mkdir(parents=True)
+        (home / ".config" / "git" / "attributes").write_text(LOCAL_MARK)
+        with environment(HOME=str(home), XDG_CONFIG_HOME=None):
+            r = scored(files, head, d)
+        with environment(HOME=str(home), XDG_CONFIG_HOME=str(home / ".config")):
+            through_xdg = scored(files, head, d)
+    assert r["generated_files"] == 0 and r["hand_files"] == 11
+    assert through_xdg["generated_files"] == 0 and through_xdg["hand_files"] == 11
+
+
+def test_marks_match_case_sensitively():
+    files = [f"crates/sdk/rust/src/Generated/g{i}.rs" for i in range(11)]
+    with repo(GEN_ATTR) as (d, head):
+        r = scored(files, head, d)
+    assert r["generated_files"] == 0 and r["hand_files"] == 11
+    assert r["blocked"] and "split" in " ".join(r["reasons"])
+
+
+def fake_git(d, check_attr_body):
+    """Return a PATH value whose first git answers rev-parse and then the given body."""
+    bin_dir = Path(d) / "fake-bin"
+    bin_dir.mkdir(exist_ok=True)
+    make_exe(bin_dir / "git", (
+        'case "$*" in\n'
+        f'  *rev-parse*) echo "{d}/.git/objects" ;;\n'
+        f'  *check-attr*) {check_attr_body} ;;\n'
+        'esac\n'
+    ))
+    return str(bin_dir) + os.pathsep + os.environ["PATH"]
+
+
+def test_generated_paths_fails_closed_when_git_misbehaves():
+    marked = r"printf '%s\0linguist-generated\0set\0'" % gen_paths(1)[0]
+    rows = [
+        marked + "; exit 3",
+        marked + r"; printf 'junk\0'",
+        r"printf 'other.rs\0linguist-generated\0set\0'",
+        r"printf '%s\0other-attr\0set\0'" % gen_paths(1)[0],
+    ]
+    with repo(GEN_ATTR) as (d, head):
+        assert pr_score.generated_paths(gen_paths(1), head, d) == set(gen_paths(1))
+        for body in rows:
+            with environment(PATH=fake_git(d, body)):
+                assert pr_score.generated_paths(gen_paths(1), head, d) == set(), body
+
+
 CARD = "## Scorecard\nRisk: medium\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: green\n"
 
 
