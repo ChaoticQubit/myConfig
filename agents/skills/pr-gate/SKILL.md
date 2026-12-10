@@ -6,11 +6,15 @@ description: >-
 ---
 # PR gate
 
-One PR per leaf group, into the release branch. At most 10 files, never larger: a PR over the cap is split before it is scored, and bigger work is a stack of small PRs each reviewable on its own by a human.
+One PR per leaf group, into the release branch. At most 10 hand-written files, never larger: a PR over the cap is split before it is scored, and bigger work is a stack of small PRs each reviewable on its own by a human.
+
+A file marked `linguist-generated` in `.gitattributes` at the PR head does not count against the cap, because regenerating it is not review work. The tier is still computed over every path, so a generated `permissions.rs` keeps its PR critical. The mark is read with `git check-attr --source <head sha>`, never from the working tree, and only a set or `true` value counts. Any other value, and a mark added only in the working tree, counts as hand-written.
 
 ## Tier
 
-The tier is the highest tier any input produces, not a sum. Compute it with `python3 ~/.dotfiles/agents/workflow/pr_score.py < facts.json`. Facts: `files` (list of paths) and the booleans `tests_green`, `tests_cover_change`, `blast_outside`, `shared_state`, `destructive_migration`, `review_tool_missing`, `touches_money` (price, cost, spend, budget, billing or money limits: floor high), `unresolved_critical_high`, `behavior_neutral_proven`. Output: `tier`, `blocked`, `auto_merge`, `reasons`.
+The tier is the highest tier any input produces, not a sum. Compute it with `python3 ~/.dotfiles/agents/workflow/pr_score.py < facts.json`. Facts: `files` (list of paths), `head` (the PR head sha, in full), `repo` (any path inside the repo, default the working directory) and the booleans `tests_green`, `tests_cover_change`, `blast_outside`, `shared_state`, `destructive_migration`, `review_tool_missing`, `touches_money` (price, cost, spend, budget, billing or money limits: floor high), `unresolved_critical_high`, `behavior_neutral_proven`. Output: `tier`, `blocked`, `auto_merge`, `reasons`, `files` (the total), `hand_files`, `generated_files`.
+
+Leave `head` out and every file counts as hand-written, which is the stricter reading. Give it whenever the PR touches a generated file.
 
 | Input | low | medium | high | critical |
 |---|---|---|---|---|
@@ -28,14 +32,14 @@ The PR body ends with this block, one field per line. `merge_guard.py` reads it.
 ```
 ## Scorecard
 Risk: medium
-Files: 7
+Files: 7 (7 hand-written)
 Blast radius: none outside the diff
 CodeRabbit: <run id>
 security-audit: <run id>
 Tests: green
 ```
 
-Label the PR `risk:<tier>`. For autonomous runs, attach the pstack `show-me-your-work` decision log.
+`Files` gives the total and, in brackets, the count the cap applies to. Label the PR `risk:<tier>`. For autonomous runs, attach the pstack `show-me-your-work` decision log.
 
 ## Merge policy
 

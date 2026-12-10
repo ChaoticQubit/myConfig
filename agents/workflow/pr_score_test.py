@@ -1,17 +1,68 @@
-"""Tests for pr_score: path tiers, fact floors, blockers, auto-merge decision."""
+"""Tests for pr_score: path tiers, fact floors, blockers, auto-merge, the generated-file cap."""
+import contextlib
 import json
+import os
+import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import pr_score
 
+sys.path.insert(0, str(Path(__file__).parent.parent / "hooks"))
+import merge_guard
+
 GREEN = {"tests_green": True, "tests_cover_change": True}
+
+GEN_DIR = "crates/sdk/rust/src/generated"
+GEN_ATTR = f"{GEN_DIR}/** linguist-generated\n"
+NO_ATTR = "* text=auto eol=lf\n"
 
 
 def tier(files, **facts):
     return pr_score.score({"files": files, **GREEN, **facts})["tier"]
+
+
+def git(cwd, *args):
+    subprocess.run(["git", "-C", str(cwd), "-c", "user.email=t@t", "-c", "user.name=t", *args], check=True, capture_output=True)
+
+
+@contextlib.contextmanager
+def repo(attributes, working_tree_extra=""):
+    """Yield (path, head sha) for a temp repo whose head commits the given .gitattributes.
+
+    working_tree_extra is appended to .gitattributes after the commit, so it is
+    visible in the working tree but absent from the head tree.
+    """
+    d = tempfile.mkdtemp()
+    try:
+        git(d, "init", "-q", "-b", "main")
+        (Path(d) / ".gitattributes").write_text(attributes)
+        git(d, "add", "-A")
+        git(d, "commit", "-qm", "init")
+        head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        assert len(head) in (40, 64), head
+        if working_tree_extra:
+            with open(Path(d) / ".gitattributes", "a") as f:
+                f.write(working_tree_extra)
+        yield d, head
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def gen_paths(n):
+    return [f"{GEN_DIR}/g{i}.rs" for i in range(n)]
+
+
+def hand_paths(n):
+    return [f"crates/sdk/rust/src/hand{i}.rs" for i in range(n)]
+
+
+def scored(files, head, repo_path, **facts):
+    return pr_score.score({"files": files, "head": head, "repo": repo_path, **GREEN, **facts})
 
 
 def test_docs_and_tests_are_low():
@@ -88,6 +139,153 @@ def test_cli_roundtrip():
     assert json.loads(out.stdout)["tier"] == "medium"
     bad = subprocess.run([sys.executable, str(Path(__file__).parent / "pr_score.py")], input="{}", capture_output=True, text=True)
     assert bad.returncode == 1
+
+
+def test_generated_files_do_not_count_against_the_cap():
+    files = gen_paths(11) + hand_paths(9)
+    with repo(GEN_ATTR) as (d, head):
+        r = scored(files, head, d)
+    assert r["files"] == 20
+    assert r["generated_files"] == 11
+    assert r["hand_files"] == 9
+    assert not r["blocked"], r["reasons"]
+
+
+def test_eleven_hand_written_files_fail_the_cap():
+    files = gen_paths(11) + hand_paths(11)
+    with repo(GEN_ATTR) as (d, head):
+        r = scored(files, head, d)
+    assert r["files"] == 22 and r["generated_files"] == 11 and r["hand_files"] == 11
+    assert r["blocked"] and "split" in " ".join(r["reasons"])
+
+
+def test_marked_permissions_still_scores_critical():
+    path = "crates/kernel/plugin_host/src/generated/permissions.rs"
+    with repo("crates/kernel/plugin_host/src/generated/** linguist-generated\n") as (d, head):
+        r = scored([path], head, d)
+    assert r["generated_files"] == 1 and r["hand_files"] == 0
+    assert r["tier"] == "critical" and not r["auto_merge"]
+
+
+def test_a_mark_only_in_the_working_tree_does_not_count():
+    files = hand_paths(11)
+    extra = "crates/sdk/rust/src/hand*.rs linguist-generated\n"
+    with repo(NO_ATTR, working_tree_extra=extra) as (d, head):
+        r = scored(files, head, d)
+    assert r["generated_files"] == 0 and r["hand_files"] == 11
+    assert r["blocked"] and "split" in " ".join(r["reasons"])
+
+
+def test_only_a_set_mark_counts_as_generated():
+    files = gen_paths(11)
+    rows = [
+        (GEN_ATTR, 11),
+        (f"{GEN_DIR}/** linguist-generated=true\n", 11),
+        (f"{GEN_DIR}/** linguist-generated=maybe\n", 0),
+        (f"{GEN_DIR}/** linguist-generated=false\n", 0),
+        (f"{GEN_DIR}/** -linguist-generated\n", 0),
+        (NO_ATTR, 0),
+    ]
+    for attributes, expected in rows:
+        with repo(attributes) as (d, head):
+            r = scored(files, head, d)
+        assert r["generated_files"] == expected, attributes
+        assert r["hand_files"] == 11 - expected, attributes
+
+
+def test_marks_resolve_from_a_subdirectory():
+    files = gen_paths(11) + hand_paths(9)
+    with repo(GEN_ATTR) as (d, head):
+        sub = Path(d) / "crates" / "sdk"
+        sub.mkdir(parents=True)
+        r = scored(files, head, str(sub))
+    assert r["generated_files"] == 11 and r["hand_files"] == 9 and not r["blocked"]
+
+
+def test_without_a_head_every_file_is_hand_written():
+    r = pr_score.score({"files": gen_paths(11), **GREEN})
+    assert r["files"] == 11 and r["generated_files"] == 0 and r["hand_files"] == 11
+    assert r["blocked"]
+
+
+def test_a_head_that_is_not_a_full_sha_fails_closed():
+    files = gen_paths(11)
+    with repo(GEN_ATTR) as (d, head):
+        for bad in ["main", head[:7], "", "--all", "HEAD", None, 7, head.upper()]:
+            r = scored(files, bad, d)
+            assert r["generated_files"] == 0, bad
+            assert r["hand_files"] == 11, bad
+
+
+def test_outside_a_git_repo_every_file_is_hand_written():
+    files = gen_paths(11)
+    missing = Path(tempfile.gettempdir()) / "pr-score-no-such-dir-9d2f1a"
+    assert not missing.exists()
+    r = scored(files, "0" * 40, str(missing))
+    assert r["generated_files"] == 0 and r["hand_files"] == 11
+
+
+def test_an_unknown_head_sha_fails_closed():
+    files = gen_paths(11)
+    with repo(GEN_ATTR) as (d, _head):
+        r = scored(files, "0" * 40, d)
+    assert r["generated_files"] == 0 and r["hand_files"] == 11
+
+
+def test_generated_paths_only_returns_files_it_was_given():
+    with repo(GEN_ATTR) as (d, head):
+        marked = pr_score.generated_paths(gen_paths(3) + hand_paths(2), head, d)
+    assert marked == set(gen_paths(3))
+
+
+CARD = "## Scorecard\nRisk: medium\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: green\n"
+
+
+def pr_info(paths, head):
+    info = {"body": CARD, "files": [{"path": p} for p in paths], "labels": [{"name": "risk:medium"}]}
+    if head is not None:
+        info["headRefOid"] = head
+    return info
+
+
+def test_merge_guard_counts_only_hand_written_files():
+    with repo(GEN_ATTR) as (d, head):
+        assert merge_guard.refusal(pr_info(gen_paths(11) + hand_paths(9), head), cwd=d) is None
+        why = merge_guard.refusal(pr_info(gen_paths(11) + hand_paths(11), head), cwd=d)
+        assert why and "hand-written" in why, why
+        why = merge_guard.refusal(pr_info(gen_paths(11) + hand_paths(9), None), cwd=d)
+        assert why and "hand-written" in why, why
+
+
+def make_exe(path, body):
+    path.write_text("#!/bin/sh\n" + body)
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
+def test_merge_guard_cli_asks_gh_for_the_head_and_scores_at_the_payload_cwd():
+    """The hook must read headRefOid through gh and resolve marks at the payload cwd."""
+    with repo(GEN_ATTR) as (d, head):
+        data = Path(d) / "pr.json"
+        logged = Path(d) / "args"
+        gh = make_exe(Path(d) / "fake-gh", f"echo \"$@\" > '{logged}'\ncat '{data}'\n")
+        paths = gen_paths(11) + hand_paths(9)
+        hook = Path(__file__).parent.parent / "hooks" / "merge_guard.py"
+
+        def run_hook(head_value):
+            data.write_text(json.dumps(pr_info(paths, head_value)))
+            payload = {"tool_name": "Bash", "cwd": d, "tool_input": {"command": "gh pr merge 12 --squash"}}
+            return subprocess.run(
+                [sys.executable, str(hook)], input=json.dumps(payload), capture_output=True,
+                text=True, cwd=tempfile.gettempdir(), env={**os.environ, "GH_BIN": gh},
+            )
+
+        allowed = run_hook(head)
+        assert allowed.returncode == 0, allowed.stderr
+        assert "headRefOid" in logged.read_text()
+        refused = run_hook(None)
+        assert refused.returncode == 2
+        assert "hand-written" in refused.stderr, refused.stderr
 
 
 if __name__ == "__main__":

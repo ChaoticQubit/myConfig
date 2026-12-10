@@ -1,10 +1,11 @@
 """PreToolUse Bash hook: allow `gh pr merge` only for a truthfully scored PR.
 
 Input: hook JSON on stdin (cwd, tool_input.command). Reads the PR body, files,
-labels and base branch through gh. Requires a Scorecard (the `## Scorecard`
-section only) with Risk low or medium, not below the tier the changed paths
-imply, at most 10 files, CodeRabbit and security-audit run IDs, Tests green and
-a matching risk label. A high PR passes only when the project opts in with
+labels, base branch and head sha through gh. Requires a Scorecard (the
+`## Scorecard` section only) with Risk low or medium, not below the tier the
+changed paths imply, at most 10 files that are not marked linguist-generated at
+the PR head, CodeRabbit and security-audit run IDs, Tests green and a matching
+risk label. A high PR passes only when the project opts in with
 `.claude/merge-policy.json` (`{"high_into": "release/"}`), the base starts with
 that prefix and is not main or master, and the card says `Highs re-checked: yes`.
 Critical never passes. Exit 2 with the reason on stderr otherwise.
@@ -54,7 +55,7 @@ def high_prefix(cwd):
     return prefix if isinstance(prefix, str) and prefix else None
 
 
-def refusal(info, prefix=None):
+def refusal(info, prefix=None, cwd=None):
     """Return the reason a PR may not be merged by the agent, or None when it may."""
     body = info.get("body", "")
     declared = (field(body, "Risk") or "").split()[:1]
@@ -62,6 +63,8 @@ def refusal(info, prefix=None):
     if tier not in pr_score.TIERS:
         return "no scorecard with a Risk line in the PR body"
     paths = [f.get("path", "") for f in info.get("files", [])]
+    generated = pr_score.generated_paths(paths, info.get("headRefOid"), cwd)
+    hand = [p for p in paths if p not in generated]
     floor = "low"
     for path in paths:
         floor = pr_score.raise_to(floor, pr_score.path_tier(path, False))
@@ -75,8 +78,8 @@ def refusal(info, prefix=None):
             return "risk high needs a human reviewer; do not merge"
         if (field(body, "Highs re-checked") or "").lower() != "yes":
             return "risk high needs a human reviewer unless the scorecard says Highs re-checked: yes"
-    if len(paths) > pr_score.MAX_FILES:
-        return f"PR changes more than {pr_score.MAX_FILES} files; split it"
+    if len(hand) > pr_score.MAX_FILES:
+        return f"PR changes {len(hand)} hand-written files, more than {pr_score.MAX_FILES}; split it"
     if not field(body, "CodeRabbit") or not field(body, "security-audit"):
         return "scorecard lacks a CodeRabbit or security-audit run ID"
     if (field(body, "Tests") or "").lower() != "green":
@@ -94,14 +97,14 @@ def main():
         return 0
     ref = pr_ref(m.group(1))
     cwd = payload.get("cwd") or os.getcwd()
-    args = [os.environ.get("GH_BIN", "gh"), "pr", "view"] + ([ref] if ref else []) + ["--json", "body,files,labels,baseRefName"]
+    args = [os.environ.get("GH_BIN", "gh"), "pr", "view"] + ([ref] if ref else []) + ["--json", "body,files,labels,baseRefName,headRefOid"]
     p = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
     try:
         info = json.loads(p.stdout)
     except ValueError:
         print("Blocked: could not read the PR to verify its scorecard.", file=sys.stderr)
         return 2
-    why = refusal(info, high_prefix(cwd))
+    why = refusal(info, high_prefix(cwd), cwd)
     if why:
         print(f"Blocked merge: {why}.", file=sys.stderr)
         return 2
