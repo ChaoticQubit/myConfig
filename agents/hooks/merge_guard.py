@@ -7,9 +7,10 @@ Requires a Scorecard (the `## Scorecard` section only) with Risk low or medium,
 not below the tier the changed paths imply, at most 10 files that are not
 marked linguist-generated at both the PR base and the PR head, CodeRabbit and
 security-audit run IDs, Tests green and a matching risk label. A renamed or
-copied file never counts as generated. A high PR passes only when the project opts in with
-`.claude/merge-policy.json` (`{"high_into": "release/"}`), the base starts with
-that prefix and is not main or master, and the card says `Highs re-checked: yes`.
+copied file never counts as generated. A high PR passes only when the project
+opts in with `.claude/merge-policy.json` (`{"high_into": "release/"}`), the base
+starts with that prefix and is not main or master, and the card says
+`Highs re-checked: yes`.
 Critical never passes. Exit 2 with the reason on stderr otherwise.
 """
 import json
