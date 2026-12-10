@@ -219,6 +219,15 @@ def test_marks_resolve_from_a_subdirectory():
     assert r["generated_files"] == 11 and r["hand_files"] == 9 and not r["blocked"]
 
 
+def test_marks_resolve_from_a_linked_worktree():
+    files = gen_paths(11) + hand_paths(9)
+    with repo(GEN_ATTR) as (d, base, head):
+        linked = Path(d) / "linked"
+        git(d, "worktree", "add", "-q", "-b", "side", str(linked))
+        r = scored(files, head, str(linked), base)
+    assert r["generated_files"] == 11 and r["hand_files"] == 9 and not r["blocked"]
+
+
 def test_without_a_head_every_file_is_hand_written():
     r = pr_score.score({"files": gen_paths(11), **GREEN})
     assert r["files"] == 11 and r["generated_files"] == 0 and r["hand_files"] == 11

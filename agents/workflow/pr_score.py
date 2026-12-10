@@ -105,7 +105,7 @@ def marked_paths(files, rev, objects):
             ["git", "--git-dir", gitdir, "-c", "core.attributesFile=" + empty,
              "-c", "core.ignorecase=false",
              "check-attr", "--source", rev, "--stdin", "-z", ATTR],
-            input="\0".join(files) + "\0", capture_output=True, text=True, env=env,
+            input="\0".join(files) + "\0", capture_output=True, text=True, env=env, cwd=scratch,
         )
     except (OSError, UnicodeError, ValueError):
         return set()
