@@ -18,6 +18,7 @@ let
   imperativeTools = [
     "ccwarriors"
     "rusttoolchain"
+    "bend"
   ];
   uvTools = [
     "graphifyy"
@@ -164,6 +165,52 @@ in
       rm -rf "$HOME/.rustup" "$HOME/.cargo"
     }
 
+    install_bend() {
+      local home="$HOME/.bend"
+      local installer ver sum
+      if ! installer="$(curl --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 -fsSL https://bend-lang.com/install.sh)"; then
+        if [ -x "$home/bin/bend" ]; then
+          echo "warning: cannot reach bend-lang.com to find the latest Bend; keeping $(cat "$home/.version" 2>/dev/null)" >&2
+          return 0
+        fi
+        echo "error: cannot reach bend-lang.com to find the latest Bend, and none is installed" >&2
+        return 1
+      fi
+      ver="$(printf '%s\n' "$installer" | sed -n 's/^VER="\([^"]*\)"$/\1/p')"
+      sum="$(printf '%s\n' "$installer" | sed -n 's/^SHA_DARWIN_ARM64="\([^"]*\)"$/\1/p')"
+      if ! [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! [[ "$sum" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "error: bend-lang.com/install.sh no longer declares VER and SHA_DARWIN_ARM64 in the expected form" >&2
+        return 1
+      fi
+      if [ -x "$home/bin/bend" ] && [ "$(cat "$home/.version" 2>/dev/null)" = "$ver" ]; then
+        return 0
+      fi
+      local name="bend-$ver-darwin-arm64.tar.gz"
+      local tmp
+      tmp="$(mktemp -d)"
+      if ! curl --proto '=https' --tlsv1.2 --connect-timeout 10 -fsSL -o "$tmp/$name" "https://github.com/bendlang/bend/releases/download/v$ver/$name"; then
+        echo "error: downloading $name from github.com failed" >&2
+        rm -rf "$tmp"
+        return 1
+      fi
+      if [ "$(shasum -a 256 "$tmp/$name" | cut -d' ' -f1)" != "$sum" ]; then
+        echo "error: $name does not match the sha256 bend-lang.com/install.sh declares" >&2
+        rm -rf "$tmp"
+        return 1
+      fi
+      tar -xzf "$tmp/$name" -C "$tmp"
+      mkdir -p "$home/bin"
+      rm -rf "$home/bend2" "$home/guide"
+      mv "$tmp/bend/bend2" "$tmp/bend/guide" "$home/"
+      mv -f "$tmp/bend/bin/bend" "$home/bin/bend"
+      printf '%s\n' "$ver" > "$home/.version"
+      rm -rf "$tmp"
+    }
+
+    uninstall_bend() {
+      rm -rf "$HOME/.bend"
+    }
+
     declared="${builtins.concatStringsSep " " imperativeTools}"
     manifest="${managedState}/imperative-tools"
     run mkdir -p "${managedState}"
@@ -214,7 +261,7 @@ in
     initContent = ''
       bindkey '^f' autosuggest-accept
       export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
-      export PATH="$HOME/.local/bin:$PATH:$HOME/.kiri/bin"
+      export PATH="$HOME/.local/bin:$HOME/.bend/bin:$PATH:$HOME/.kiri/bin"
 
       commit() {
 	git commit -m "$*"
