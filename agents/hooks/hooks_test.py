@@ -385,6 +385,110 @@ def test_merge_guard_scorecard_section():
     assert merge()[0] == 2
 
 
+def test_no_agent_attribution():
+    d = Path(tempfile.mkdtemp()).resolve()
+    trailer = "Co-Authored-By: Claude <noreply@anthropic.com>"
+    footer = "\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)"
+
+    def hook(cmd):
+        payload = {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": cmd}}
+        return run("no_agent_attribution.py", payload)
+
+    def blocked(cmd, note):
+        code, _, err = hook(cmd)
+        assert code == 2, "allowed: " + cmd
+        assert "Blocked" in err and note in err, cmd + " -> " + err
+
+    def allowed(cmd):
+        code, _, err = hook(cmd)
+        assert code == 0, cmd + " -> " + err
+
+    msg = d / "msg.txt"
+    msg.write_text("fix the thing\n\nCo-Authored-By: Codex <codex@openai.com>\n")
+    body = d / "body.md"
+    body.write_text("## Why\n\nit works.\n\n" + footer + "\n")
+    clean_msg = d / "clean-msg.txt"
+    clean_msg.write_text("fix the thing\n\nit reads -F notes.txt on the way\n")
+    clean_body = d / "clean-body.md"
+    clean_body.write_text("## Why\n\n| harness | real Codex and Claude Code over the network |\n")
+
+    blocked('git commit -m "x\\n\\n' + trailer + '"', "Co-Authored-By")
+    blocked("git commit --message='x\\n\\nCo-authored-by: Cursor Agent <agent@cursor.com>'", "Co-Authored-By")
+    blocked('git commit -m x --trailer "Co-Authored-By: Gemini <g@gemini.google.com>"', "Co-Authored-By")
+    blocked('git commit --amend -m "x\\n\\nCo-Authored-By: Devin <devin@cognition.ai>"', "Co-Authored-By")
+    blocked('git commit --amend --no-edit -m "x\\n\\n' + footer + '"', "Generated with")
+    blocked('git commit -m x -m "' + footer + '"', "Generated with")
+    blocked('git commit -m "thanks to noreply@anthropic.com for the fix"', "noreply@anthropic.com")
+    blocked("git commit -F " + str(msg), "Co-Authored-By")
+    blocked("git commit -F " + str(msg), str(msg))
+    blocked("git commit --file=" + str(msg), "Co-Authored-By")
+    blocked("cd " + str(d) + " && git commit -F msg.txt", "Co-Authored-By")
+    blocked("git -C " + str(d) + " commit --file msg.txt", "Co-Authored-By")
+    blocked("git commit -F - <<'EOF'\nx\n\n" + trailer + "\nEOF", "Co-Authored-By")
+    blocked('git commit -m "$(cat <<\'EOF\'\nfeat: x\n\n' + trailer + "\nEOF\n)\"", "Co-Authored-By")
+    blocked('git tag -a v1 -m "release\\n\\n' + trailer + '"', "Co-Authored-By")
+    blocked("git tag -a v1 -F " + str(msg), "Co-Authored-By")
+    blocked('git notes add -m "Generated with Claude"', "Generated with")
+    blocked('gh pr create --title "feat: x" --body "why\\n\\n' + footer + '"', "Generated with")
+    blocked('gh pr create --title "Generated with Claude Code" --body ok', "Generated with")
+    blocked('gh pr edit 12 --body "' + trailer + '"', "Co-Authored-By")
+    blocked('gh pr comment 12 -b "Generated with Claude"', "Generated with")
+    blocked('gh pr review 12 --approve --body "ship it, noreply@anthropic.com"', "noreply@anthropic.com")
+    blocked('gh issue create --title x --body "Co-Authored-By: Copilot <copilot@github.com>"', "Co-Authored-By")
+    blocked("gh issue comment 5 --body-file " + str(body), "Generated with")
+    blocked('gh release create v1 --notes "' + footer + '"', "Generated with")
+    blocked("gh release edit v1 --notes-file " + str(body), "Generated with")
+    blocked("gh pr create --title x --body-file " + str(body), str(body))
+    blocked("gh pr create --title x -F " + str(body), "Generated with")
+    blocked("gh api repos/o/r/issues/1/comments -f body='Generated with [Claude Code]'", "Generated with")
+    blocked("gh api graphql -f query='mutation { c(input: {body: \"" + footer + "\"}) }'", "Generated with")
+    blocked("gh api repos/o/r/pulls/1 -X PATCH -F body=@" + str(body), "Generated with")
+    blocked('gh-axi pr create --title x --body "' + trailer + '"', "Co-Authored-By")
+    blocked("gh-axi pr comment 1 --body-file " + str(body), "Generated with")
+    blocked("git commit -F " + str(d / "missing.txt"), "missing.txt")
+    blocked("gh pr create --title x --body-file " + str(d / "absent.md"), "absent.md")
+    blocked('git add -A\ngit commit -m "x\\n\\n' + trailer + '"', "Co-Authored-By")
+    blocked('HUSKY=0 git commit -m "x\\n\\n' + trailer + '"', "Co-Authored-By")
+    blocked('env GH_TOKEN=x gh pr create --title x --body "' + footer + '"', "Generated with")
+    blocked('rtk git commit -m "x\\n\\n' + trailer + '"', "Co-Authored-By")
+    blocked('git tag -am "release\\n\\n' + trailer + '" v1', "Co-Authored-By")
+    blocked('gh -R o/r pr create --title x --body "' + trailer + '"', "Co-Authored-By")
+    blocked("git status\ngit commit -F " + str(msg), "Co-Authored-By")
+    blocked("git commit -F" + str(msg), "Co-Authored-By")
+    blocked("gh api repos/o/r/issues -X POST --input " + str(body), "Generated with")
+    blocked("git commit -F - <<'EOF'\ndo not ship it, it don't work\n\n" + trailer + "\nEOF", "Co-Authored-By")
+    blocked('gh issue create --label api --title x --body "' + trailer + '"', "Co-Authored-By")
+    blocked("gh pr create --repo owner/git --title x --body-file " + str(body), "Generated with")
+    blocked("/opt/homebrew/bin/gh pr comment 1 --body-file " + str(body), "Generated with")
+
+    code, _, err = run("no_agent_attribution.py", {"tool_name": "Bash", "tool_input": "oops"})
+    assert code == 2 and "Blocked" in err, err
+
+    allowed('gh pr create --title "feat: harness parity" --body-file ' + str(clean_body))
+    allowed('gh pr create --title "feat: parity" --body "| real Codex and Claude Code over the network |"')
+    allowed('git commit -m "hooks: block agent attribution in commits, PRs and comments"')
+    allowed("git commit -F " + str(clean_msg))
+    allowed('git commit -m "$(cat <<\'EOF\'\nfeat: x\n\nit reads -F notes.txt and \'quoted\' words\nEOF\n)"')
+    allowed('git commit -m "x\\n\\nCo-Authored-By: Jane Doe <jane@example.com>"')
+    allowed('grep -rn "Co-Authored-By: Claude <noreply@anthropic.com>" .')
+    allowed("gh api repos/o/r/commits --jq '.[].commit.message' | grep -i 'Co-Authored-By: Claude'")
+    allowed('git log -1 --format=%B | grep "noreply@anthropic.com"')
+    allowed("git tag v1")
+    allowed("git status")
+    allowed("gh pr list --json title")
+    allowed("cat " + str(d / "missing.txt"))
+    allowed("echo 'unterminated")
+    allowed("git commit -F - <<'EOF'\nfix: don't crash on an empty reply\nEOF")
+    allowed("cat > notes.md <<'EOF'\ndon't run git push yet\nEOF")
+    allowed("git commit -m \"$(cat <<'EOF'\nfix the \"can't open\" error\nEOF\n)\"")
+    allowed("git commit -F - <<'EOF'\nfix: x\n\nsee --body-file " + str(d / "absent.md") + " for notes\nEOF")
+    allowed("git tag -l -n9")
+    allowed("gh pr list --json title,body")
+    allowed("git push origin HEAD\ngit log --oneline -1")
+    assert run("no_agent_attribution.py", {})[0] == 0
+    shutil.rmtree(d, ignore_errors=True)
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
