@@ -120,6 +120,21 @@ def test_a_build_rule_with_a_critical_path_stays_critical():
     assert tier(["Makefile", "src/auth/login.py"]) == "critical"
 
 
+def test_generator_and_its_guard_scripts_are_high():
+    for p in ["crates/sdk/capgen/src/main.rs", "crates/sdk/capgen/src/emit.rs",
+              "crates/sdk/capgen/tests/cli.rs", "crates/sdk/capgen/fixture/fixture.cap",
+              "scripts/quality/caps.mjs", "scripts/quality/capgen-coverage.mjs"]:
+        assert tier([p]) == "high", p
+
+
+def test_generator_lookalikes_keep_their_tier():
+    for p in ["scripts/quality/caps.test.mjs", "scripts/quality/capgen-coverage.test.mjs"]:
+        assert tier([p]) == "low", p
+    for p in ["crates/sdk/capgenx/a.rs", "src/crates/sdk/capgen.rs",
+              "scripts/quality/caps-allow.json", "scripts/quality/sleeps.mjs"]:
+        assert tier([p]) == "medium", p
+
+
 def test_highest_file_wins():
     assert tier(["README.md", "src/auth/login.py"]) == "critical"
 

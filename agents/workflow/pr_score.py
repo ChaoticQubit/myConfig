@@ -35,6 +35,7 @@ HIGH = re.compile(
     r"(^|/)\.github/workflows/|(^|/)(package(-lock)?\.json|Cargo\.(toml|lock)|go\.(mod|sum)|pyproject\.toml|uv\.lock|requirements[^/]*\.txt|flake\.(nix|lock))$"
     r"|(^|/)(schema|migrations?)(/|\.|_|-)|\.sql$|\.proto$|openapi"
     r"|(^|/)(Makefile|makefile|GNUmakefile|\.gitattributes)$|\.mk$"
+    r"|(^|/)crates/sdk/capgen/|(^|/)scripts/quality/(caps|capgen-coverage)\.mjs$"
 )
 LOW = re.compile(
     r"\.md$|(^|/)docs/|(^|/)tests?/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$"

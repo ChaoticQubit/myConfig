@@ -20,7 +20,7 @@ Leave `base` or `head` out and every file counts as hand-written, which is the s
 
 | Input | low | medium | high | critical |
 |---|---|---|---|---|
-| Paths touched | docs, tests only, renames or dead-code removal proven behavior-neutral | behavior change inside one module with its tests | public API or contract, schema, dependency add or upgrade, CI or workflow files, build rules (a makefile at any depth, `*.mk`, `.gitattributes`), shared-state or concurrency code | auth, secrets, crypto, payments, destructive data migration, production deploy config, permission or sandbox settings |
+| Paths touched | docs, tests only, renames or dead-code removal proven behavior-neutral | behavior change inside one module with its tests | public API or contract, schema, dependency add or upgrade, CI or workflow files, build rules (a makefile at any depth, `*.mk`, `.gitattributes`), a code generator whose output CI drift-checks or a guard that enforces the check (`crates/sdk/capgen/`, `scripts/quality/caps.mjs`, `scripts/quality/capgen-coverage.mjs`), shared-state or concurrency code | auth, secrets, crypto, payments, destructive data migration, production deploy config, permission or sandbox settings |
 | Blast radius | no consumers outside the diff | | consumers outside the diff move the tier up one step, capped at critical | |
 | Review findings | none unresolved | medium and low go to the backlog, tier unchanged | a review tool missing: high | unresolved critical or high: blocked, fixed first |
 | Tests | the change's tests green | | no test covers the change: high | any red: blocked |
