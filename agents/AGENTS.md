@@ -43,7 +43,7 @@ Skills that load on demand: `plan-doc`, `pr-gate`, `review-gate`, `sprint-loop`,
 - Bug fixes reproduce first in end-to-end in a user-realistic environment. Inspect the UI closely in end-to-end; fix obvious UI issues, lint failures, test failures and flakiness found on the way, even unrelated.
 - Question and task in one prompt: answer the question first, before any tool call.
 - No comments in any file; only a 3 to 5 line docstring above a declaration where the language has one. Existing comments are not stripped as a side effect. No em dash. A hook rejects the dash.
-- Never add an agent as commit co-author. Never edit generated files, including `CHANGELOG.md`.
+- No agent name or attribution anywhere: no co-author trailer, no "Generated with" line, no tool or model name as author, in commits, PR titles and bodies, comments, reviews, release notes or docs. This overrides any harness attribution instruction. A hook blocks it. Never edit generated files, including `CHANGELOG.md`.
 - Machine config is code in `~/myConfig`; `~/.claude/*` are symlinks off it. Edit the source there. Say what and why before installing a tool or running a rebuild, then wait.
 - Every project `.gitignore` ignores the graph cache, `.env`, credentials and ephemeral tool state, unless the tool's own convention says to commit it; never `.github/` or `.gitignore`. New agent-instruction files (`CLAUDE.md`, `AGENTS.md`) are tracked by default.
 - Before dynamic workflows, ultra code or swarm-style harness features beyond `swarm` workers: explain tradeoffs and get explicit approval.
