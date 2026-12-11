@@ -104,6 +104,22 @@ def test_critical_paths():
         assert tier([p]) == "critical", p
 
 
+def test_build_rule_paths_are_high():
+    for p in ["Makefile", "makefile", "GNUmakefile", "sub/dir/rules.mk", ".gitattributes",
+              "crates/x/.gitattributes", "tests/Makefile"]:
+        assert tier([p]) == "high", p
+
+
+def test_build_rule_lookalikes_keep_their_tier():
+    assert tier(["docs/makefile-notes.md"]) == "low"
+    for p in ["foo.mk.bak", "src/Makefile.py", "src/notMakefile", "x.gitattributes"]:
+        assert tier([p]) == "medium", p
+
+
+def test_a_build_rule_with_a_critical_path_stays_critical():
+    assert tier(["Makefile", "src/auth/login.py"]) == "critical"
+
+
 def test_highest_file_wins():
     assert tier(["README.md", "src/auth/login.py"]) == "critical"
 
