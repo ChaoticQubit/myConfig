@@ -12,7 +12,7 @@ opts in with `.claude/merge-policy.json` (`{"high_into": "release/"}`), the base
 starts with that prefix and is not main or master, and the card says
 `Highs re-checked: yes`.
 A commit message in base..head that carries agent attribution refuses the
-merge; the range is skipped when either sha is missing from the checkout.
+merge, and so does a range that cannot be read from the checkout.
 Critical never passes. Exit 2 with the reason on stderr otherwise.
 """
 import json
@@ -89,15 +89,15 @@ def attributed_commit(info, cwd):
     """Return a note naming attribution found in a base..head commit message, or None."""
     shas = [info.get("baseRefOid"), info.get("headRefOid")]
     if not all(isinstance(s, str) and pr_score.FULL_SHA.match(s) for s in shas):
-        return None
+        return "gh gave no full base and head sha, so the commit messages cannot be checked for attribution"
     try:
         done = subprocess.run(
             ["git", "log", "--format=%B%x00", f"{shas[0]}..{shas[1]}"], cwd=cwd, capture_output=True, text=True
         )
-    except OSError:
-        return None
+    except OSError as error:
+        return f"git log could not read the commit messages: {error}"
     if done.returncode != 0:
-        return None
+        return f"{shas[0][:12]}..{shas[1][:12]} is not readable in this checkout; fetch both shas and re-run"
     for message in done.stdout.split("\0"):
         found = no_agent_attribution.reasons(message.replace("\\n", "\n"))
         if found:

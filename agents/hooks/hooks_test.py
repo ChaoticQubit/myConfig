@@ -249,7 +249,8 @@ def test_pstack_route():
 
 
 def test_merge_guard():
-    d = Path(tempfile.mkdtemp())
+    d = make_repo()
+    sha = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     data = d / "pr.json"
     gh = make_exe(d / "gh", f"echo \"$@\" > '{d}/args'\ncat '{data}'\n")
     env = {"GH_BIN": gh}
@@ -264,7 +265,7 @@ def test_merge_guard():
             "body": b,
             "files": [{"path": f"f{i}", "changeType": "MODIFIED"} for i in range(nfiles)],
             "changedFiles": nfiles if changed is None else changed,
-            "labels": [{"name": label}],
+            "labels": [{"name": label}], "baseRefOid": sha, "headRefOid": sha,
         }))
 
     merge = lambda cmd="gh pr merge 12 --squash": run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": cmd}}, env)
@@ -292,13 +293,13 @@ def test_merge_guard():
     assert code == 2 and "full list" in err, err
     pr(body(), changed="many")
     assert merge()[0] == 2
-    data.write_text(json.dumps({
+    data.write_text(json.dumps({"baseRefOid": sha, "headRefOid": sha, 
         "body": body("low"), "files": [{"path": "src/auth/login.py", "changeType": "MODIFIED"}],
         "changedFiles": 1, "labels": [{"name": "risk:low"}],
     }))
     code, _, err = merge()
     assert code == 2 and "critical" in err
-    data.write_text(json.dumps({
+    data.write_text(json.dumps({"baseRefOid": sha, "headRefOid": sha, 
         "body": body("low"), "files": [{"path": "README.md", "changeType": "MODIFIED"}],
         "changedFiles": 1, "labels": [{"name": "risk:low"}],
     }))
@@ -308,6 +309,7 @@ def test_merge_guard():
 
 def test_merge_guard_high_policy():
     d = make_repo()
+    sha = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     (d / ".claude").mkdir()
     data = d / "pr.json"
     gh = make_exe(d / "gh", f"cat '{data}'\n")
@@ -318,7 +320,7 @@ def test_merge_guard_high_policy():
         return text + (f"Highs re-checked: {rechecked}\n" if rechecked else "")
 
     def pr(b, base="release/0.5", label="risk:high"):
-        data.write_text(json.dumps({
+        data.write_text(json.dumps({"baseRefOid": sha, "headRefOid": sha, 
             "body": b, "files": [{"path": "f1", "changeType": "MODIFIED"}], "changedFiles": 1,
             "labels": [{"name": label}], "baseRefName": base,
         }))
@@ -362,14 +364,15 @@ def test_merge_guard_high_policy():
 
 
 def test_merge_guard_scorecard_section():
-    d = Path(tempfile.mkdtemp())
+    d = make_repo()
+    sha = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     data = d / "pr.json"
     gh = make_exe(d / "gh", f"cat '{data}'\n")
     env = {"GH_BIN": gh}
     merge = lambda: run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": "gh pr merge 12"}}, env)
 
     def pr(b):
-        data.write_text(json.dumps({
+        data.write_text(json.dumps({"baseRefOid": sha, "headRefOid": sha, 
             "body": b, "files": [{"path": "README.md", "changeType": "MODIFIED"}],
             "changedFiles": 1, "labels": [{"name": "risk:low"}],
         }))
@@ -414,6 +417,9 @@ def test_merge_guard_commit_range():
     pr(tip)
     code, _, err = merge()
     assert code == 2 and "Co-Authored-By" in err, err
+    pr("0" * 40)
+    code, _, err = merge()
+    assert code == 2 and "not readable" in err, err
     shutil.rmtree(d, ignore_errors=True)
 
 
