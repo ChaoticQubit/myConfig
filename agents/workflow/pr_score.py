@@ -5,11 +5,17 @@ Input: JSON on stdin with `files` (list of paths), the optional `base` and
 repo), and boolean facts
 (tests_green, tests_cover_change, blast_outside, shared_state,
 destructive_migration, review_tool_missing, touches_money,
-unresolved_critical_high, behavior_neutral_proven). Output: JSON with tier,
+unresolved_critical_high, behavior_neutral_proven, ci_steps_only). Output: JSON with tier,
 blocked, auto_merge, reasons, files, hand_files, generated_files. The file cap
 counts hand-written files; the tier is computed over every path. A file counts
 as generated only when it is marked at both the base and the head, so without
 `base` every file counts as hand-written.
+ci_steps_only is the planner's claim that the PR's workflow changes touch only
+test, lint or check steps (no permissions, secrets, release, publish, deploy or
+tag steps, no new third-party action, no trigger change). When true, a path
+matched only by the .github/workflows/ rule scores medium instead of high; every
+other high or critical rule and every fact floor still applies. The scorer reads
+paths only, so a file such as release.yml stays medium: the planner owns that call.
 Exit 0 on success, 1 on malformed input.
 """
 import json
@@ -31,24 +37,31 @@ CRITICAL = re.compile(
     r"(^|/)(auth|oauth|session|secrets?|crypto|payments?|billing|deploy|terraform|k8s|helm|sandbox|permissions)(/|\.|_|-|$)"
     r"|(^|/)\.env|\.pem$|\.tf$|(^|/)settings\.json$"
 )
-HIGH = re.compile(
-    r"(^|/)\.github/workflows/|(^|/)(package(-lock)?\.json|Cargo\.(toml|lock)|go\.(mod|sum)|pyproject\.toml|uv\.lock|requirements[^/]*\.txt|flake\.(nix|lock))$"
+WORKFLOWS = re.compile(r"(^|/)\.github/workflows/")
+HIGH_OTHER = re.compile(
+    r"(^|/)(package(-lock)?\.json|Cargo\.(toml|lock)|go\.(mod|sum)|pyproject\.toml|uv\.lock|requirements[^/]*\.txt|flake\.(nix|lock))$"
     r"|(^|/)(schema|migrations?)(/|\.|_|-)|\.sql$|\.proto$|openapi"
     r"|(^|/)(Makefile|makefile|GNUmakefile|\.gitattributes)$|\.mk$"
     r"|(^|/)crates/sdk/capgen/|(^|/)scripts/quality/(caps|capgen-coverage)\.mjs$"
 )
+HIGH = re.compile(WORKFLOWS.pattern + "|" + HIGH_OTHER.pattern)
 LOW = re.compile(
     r"\.md$|(^|/)docs/|(^|/)tests?/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$"
 )
 
 
-def path_tier(path, behavior_neutral):
-    """Return the tier a single path implies; order of checks is critical, high, low, medium."""
+def path_tier(path, behavior_neutral, ci_steps_only=False):
+    """Return the tier a single path implies; order of checks is critical, high, low, medium.
+
+    With ci_steps_only, a path matched only by the workflows rule is medium.
+    """
     assert isinstance(path, str) and path, "path must be a non-empty string"
     if CRITICAL.search(path):
         return "critical"
-    if HIGH.search(path):
+    if HIGH_OTHER.search(path):
         return "high"
+    if WORKFLOWS.search(path):
+        return "medium" if ci_steps_only else "high"
     if LOW.search(path):
         return "low"
     return "low" if behavior_neutral else "medium"
@@ -166,12 +179,17 @@ def score(facts):
         blocked = True
         reasons.append(f"{len(hand)} hand-written files exceeds {MAX_FILES}: split the PR")
     neutral = bool(facts.get("behavior_neutral_proven"))
+    ci_steps_only = bool(facts.get("ci_steps_only"))
     tier = "low"
+    relaxed = False
     for path in files:
-        t = path_tier(path, neutral)
+        t = path_tier(path, neutral, ci_steps_only)
+        relaxed = relaxed or (ci_steps_only and t == "medium" and bool(WORKFLOWS.search(path)))
         if TIERS.index(t) > TIERS.index(tier):
             tier = t
             reasons.append(f"{path} sets {t}")
+    if relaxed:
+        reasons.append("ci_steps_only: workflow paths score medium, not high")
     if facts.get("blast_outside"):
         tier = TIERS[min(TIERS.index(tier) + 1, 3)]
         reasons.append("consumers outside the diff raise one step")

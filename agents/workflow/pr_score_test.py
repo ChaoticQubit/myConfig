@@ -596,6 +596,45 @@ def test_merge_guard_cli_asks_gh_for_the_shas_and_scores_at_the_payload_cwd():
         assert "hand-written" in no_base.stderr, no_base.stderr
 
 
+def test_ci_steps_only_workflow_scores_medium_and_merges():
+    r = pr_score.score({"files": [".github/workflows/ci.yml"], "ci_steps_only": True, **GREEN})
+    assert r["tier"] == "medium" and r["auto_merge"], r
+    assert any("ci_steps_only" in x for x in r["reasons"]), r["reasons"]
+
+
+def test_workflow_without_ci_steps_only_stays_high():
+    assert tier([".github/workflows/ci.yml"]) == "high"
+    assert tier([".github/workflows/ci.yml"], ci_steps_only=False) == "high"
+
+
+def test_ci_steps_only_keeps_other_high_paths_high():
+    for p in ["Cargo.lock", "Cargo.toml", "package.json", "db/schema.sql", "Makefile"]:
+        assert tier([".github/workflows/ci.yml", p], ci_steps_only=True) == "high", p
+
+
+def test_ci_steps_only_keeps_critical_paths_critical():
+    assert tier([".github/workflows/ci.yml", "src/auth/login.py"], ci_steps_only=True) == "critical"
+    assert tier([".github/workflows/deploy.yml"], ci_steps_only=True) == "critical"
+
+
+def test_ci_steps_only_still_gets_the_fact_floors():
+    wf = [".github/workflows/ci.yml"]
+    assert tier(wf, ci_steps_only=True, touches_money=True) == "high"
+    assert tier(wf, ci_steps_only=True, shared_state=True) == "high"
+    assert tier(wf, ci_steps_only=True, blast_outside=True) == "high"
+    assert tier(wf, ci_steps_only=True, tests_cover_change=False) == "high"
+
+
+def test_ci_steps_only_keeps_the_file_cap():
+    files = [f".github/workflows/w{i}.yml" for i in range(11)]
+    r = pr_score.score({"files": files, "ci_steps_only": True, **GREEN})
+    assert r["blocked"] and not r["auto_merge"], r
+
+
+def test_ci_steps_only_trusts_the_planner_for_release_named_workflows():
+    assert tier([".github/workflows/release.yml"], ci_steps_only=True) == "medium"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
