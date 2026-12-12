@@ -128,6 +128,7 @@
       "visual-studio-code"
       "vlc"
       "zoom"
+      "rectangle"
     ];
 
     taps = [

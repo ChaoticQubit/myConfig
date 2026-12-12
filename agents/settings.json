@@ -4,7 +4,7 @@
     "CLAUDE_CODE_AUTO_CONNECT_IDE": "true",
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
   },
-  "model": "opus",
+  "model": "haiku",
   "cleanupPeriodDays": 180,
   "includeCoAuthoredBy": false,
   "attribution": {
