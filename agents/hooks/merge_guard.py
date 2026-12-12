@@ -11,6 +11,8 @@ copied file never counts as generated. A high PR passes only when the project
 opts in with `.claude/merge-policy.json` (`{"high_into": "release/"}`), the base
 starts with that prefix and is not main or master, and the card says
 `Highs re-checked: yes`.
+A commit message in base..head that carries agent attribution refuses the
+merge; the range is skipped when either sha is missing from the checkout.
 Critical never passes. Exit 2 with the reason on stderr otherwise.
 """
 import json
@@ -21,6 +23,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "workflow"))
 import pr_score
+import no_agent_attribution
 
 MERGE = re.compile(r"\bgh(?:-axi)?\s+pr\s+merge\b((?:\s+\S+)*)")
 EXEMPT_CHANGES = ("ADDED", "MODIFIED", "DELETED")
@@ -82,6 +85,26 @@ def unreadable(info, cwd):
     return f" (no file counts as generated: {', '.join(missing)}; fetch it and re-run)"
 
 
+def attributed_commit(info, cwd):
+    """Return a note naming attribution found in a base..head commit message, or None."""
+    shas = [info.get("baseRefOid"), info.get("headRefOid")]
+    if not all(isinstance(s, str) and pr_score.FULL_SHA.match(s) for s in shas):
+        return None
+    try:
+        done = subprocess.run(
+            ["git", "log", "--format=%B%x00", f"{shas[0]}..{shas[1]}"], cwd=cwd, capture_output=True, text=True
+        )
+    except OSError:
+        return None
+    if done.returncode != 0:
+        return None
+    for message in done.stdout.split("\0"):
+        found = no_agent_attribution.reasons(message.replace("\\n", "\n"))
+        if found:
+            return f"a commit in {shas[0][:12]}..{shas[1][:12]} carries {found[0]}"
+    return None
+
+
 def refusal(info, prefix=None, cwd=None):
     """Return the reason a PR may not be merged by the agent, or None when it may."""
     body = info.get("body", "")
@@ -96,6 +119,9 @@ def refusal(info, prefix=None, cwd=None):
         return "the PR JSON has no changedFiles count, so the file list cannot be trusted"
     if changed != len(paths):
         return f"gh listed {len(paths)} of the PR's {changed} changed files; score it from a full list"
+    tainted = attributed_commit(info, cwd)
+    if tainted:
+        return tainted
     exempt = [f.get("path", "") for f in files if f.get("changeType") in EXEMPT_CHANGES]
     generated = pr_score.generated_paths(exempt, info.get("headRefOid"), cwd, info.get("baseRefOid"))
     hand = [p for p in paths if p not in generated]

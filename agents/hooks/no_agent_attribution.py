@@ -4,15 +4,20 @@ Input: hook JSON on stdin (cwd, tool_input.command). Exit 2 with a reason on
 stderr when a publishing command carries a co-author trailer naming an agent,
 the noreply@anthropic.com address, a "Generated with Claude" footer or a robot
 emoji Generated line. Publishing commands are git commit, git tag with an
-annotation, git notes, the gh and gh-axi pr, issue and release writes, and
-gh api with a field or input flag. Message and body files named with -F,
---file, --body-file or --notes-file are read, and one that cannot be read
-blocks the command. Exit 0 otherwise.
+annotation, git notes, git merge with a message, the gh and gh-axi pr, issue
+and release writes (pr merge included), and gh api with a field or input
+flag. Message and body files named with -F, --file, --body-file or
+--notes-file are read, and one that cannot be read blocks the command. Files
+fed by `cat f |`, `$(cat f)` or `< f` are read when they exist and skipped
+when they do not. The script of `sh -c`, `bash -c`, `zsh -c` and `eval` is
+checked as a command of its own, and so is the expansion of a git alias.
+Exit 0 otherwise.
 """
 import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 
 HINT = re.compile(r"\b(?:git|gh|gh-axi)\b", re.I)
@@ -28,12 +33,26 @@ GIT_GLOBAL_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--ex
 GIT_ANNOTATE = ("--annotate", "--sign", "--message", "--file")
 GIT_ANNOTATE_SHORT = "asmF"
 GH_SUBCOMMANDS = (
-    ("pr", "create"), ("pr", "edit"), ("pr", "comment"), ("pr", "review"),
+    ("pr", "create"), ("pr", "edit"), ("pr", "comment"), ("pr", "review"), ("pr", "merge"),
     ("issue", "create"), ("issue", "comment"), ("issue", "edit"),
     ("release", "create"), ("release", "edit"),
 )
 GH_API_FLAGS = ("-f", "-F", "--field", "--raw-field", "--input")
 FILE_FLAGS = ("-F", "--file", "--body-file", "--notes-file", "--message-file", "--input")
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
+SHELL_C = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
+MAX_DEPTH = 3
+PIPED_NAME = r"[^\s;&|<>()$`\"']+"
+CAT_READ = re.compile(r"\bcat\s+(?:-\S+\s+)*(" + PIPED_NAME + ")")
+REDIRECT_READ = re.compile(r"(?<![<\d])<(?![<(])\s*(" + PIPED_NAME + ")")
+GIT_BUILTIN = frozenset((
+    "commit notes tag merge push pull fetch status log diff show add rm mv checkout switch branch "
+    "rebase reset restore stash remote clone init config worktree rev-parse rev-list cherry-pick "
+    "revert apply am bisect blame describe grep ls-files ls-tree cat-file show-ref fsck gc clean "
+    "submodule reflog format-patch shortlog archive bundle help version symbolic-ref update-ref "
+    "for-each-ref merge-base diff-tree name-rev read-tree write-tree commit-tree hash-object "
+    "maintenance sparse-checkout range-diff"
+).split())
 
 
 def lex_tokens(command):
@@ -99,6 +118,8 @@ def git_publishes(tokens):
     sub = git_subcommand(tokens)
     if sub in ("commit", "notes"):
         return True
+    if sub == "merge":
+        return any(flag_name(t) in ("--message", "--file") or re.match(r"^-[mF]", t) for t in tokens)
     return sub == "tag" and annotates(tokens)
 
 
@@ -131,20 +152,77 @@ def statements(tokens):
     return out
 
 
-def publish_sites(tokens):
-    """Return the argument span of each command in these tokens that publishes text."""
-    sites = []
+def spans(tokens):
+    """Return the argument span of each git, gh or gh-axi command in these tokens."""
+    out = []
     for stmt in statements(tokens):
         starts = [i for i, t in enumerate(stmt) if program_of(t)]
         for n, start in enumerate(starts):
             end = starts[n + 1] if n + 1 < len(starts) else len(stmt)
-            span = stmt[start:end]
-            if program_of(span[0]) == "git":
-                if git_publishes(span):
-                    sites.append(span)
-            elif gh_publishes(span):
+            out.append(stmt[start:end])
+    return out
+
+
+def publish_sites(tokens):
+    """Return the argument span of each command in these tokens that publishes text."""
+    sites = []
+    for span in spans(tokens):
+        if program_of(span[0]) == "git":
+            if git_publishes(span):
                 sites.append(span)
+        elif gh_publishes(span):
+            sites.append(span)
     return sites
+
+
+def inner_commands(tokens):
+    """Return the script string of each shell -c and eval wrapper in these tokens."""
+    out = []
+    for stmt in statements(tokens):
+        for i, token in enumerate(stmt):
+            name = os.path.basename(token)
+            if name == "eval" and i + 1 < len(stmt):
+                out.append(" ".join(stmt[i + 1:]))
+            elif name in SHELLS:
+                for j in range(i + 1, len(stmt) - 1):
+                    if SHELL_C.match(stmt[j]):
+                        out.append(stmt[j + 1])
+                        break
+    return out
+
+
+def alias_of(name, root):
+    """Return the git alias expansion of a name in this directory, or None."""
+    if not os.path.isdir(root):
+        return None
+    try:
+        done = subprocess.run(
+            ["git", "-C", root, "config", "--get", "alias." + name],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
+
+
+def alias_commands(tokens, root):
+    """Return each git alias call in these tokens rewritten as the command it expands to."""
+    out = []
+    for span in spans(tokens):
+        if program_of(span[0]) != "git":
+            continue
+        sub = git_subcommand(span)
+        if sub is None or sub in GIT_BUILTIN:
+            continue
+        expansion = alias_of(sub, root)
+        if not expansion:
+            continue
+        rest = shlex.join(span[span.index(sub) + 1:])
+        if expansion.startswith("!"):
+            out.append(expansion[1:] + " " + rest)
+        else:
+            out.append("git " + expansion + " " + rest)
+    return out
 
 
 def base_dir(command, cwd):
@@ -206,9 +284,29 @@ def reasons(text):
     return out
 
 
-def refusal(command, cwd):
-    """Return the reason this command may not publish its text, or None."""
-    sites = publish_sites(tokens_of(command))
+def piped_paths(command, root):
+    """Return the files a cat or a < redirect in this command names."""
+    names = CAT_READ.findall(command) + REDIRECT_READ.findall(command)
+    return [os.path.join(root, os.path.expanduser(n)) for n in names if n != "-"]
+
+
+def refusal(command, cwd, depth=0):
+    """Return the reason this command, or a shell or alias form inside it, may not publish."""
+    tokens = tokens_of(command)
+    why = direct_refusal(command, cwd, tokens)
+    if why or depth >= MAX_DEPTH:
+        return why
+    root = base_dir(command, cwd)
+    for inner in inner_commands(tokens) + alias_commands(tokens, root):
+        why = refusal(inner, root, depth + 1)
+        if why:
+            return why
+    return None
+
+
+def direct_refusal(command, cwd, tokens):
+    """Return the reason this command's own publishing sites carry attribution, or None."""
+    sites = publish_sites(tokens)
     if not sites:
         return None
     found = reasons(command.replace("\\n", "\n"))
@@ -225,6 +323,15 @@ def refusal(command, cwd):
             found = reasons(text)
             if found:
                 return "%s in %s" % (found[0], path)
+    for path in piped_paths(command, root):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        found = reasons(text)
+        if found:
+            return "%s in %s" % (found[0], path)
     return None
 
 

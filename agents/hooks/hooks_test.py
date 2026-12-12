@@ -385,6 +385,38 @@ def test_merge_guard_scorecard_section():
     assert merge()[0] == 2
 
 
+def test_merge_guard_commit_range():
+    d = make_repo("main")
+    rev = lambda: subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    base = rev()
+    data = d / "pr.json"
+    gh = make_exe(d / "gh", f"cat '{data}'\n")
+    env = {"GH_BIN": gh}
+    git(d, "checkout", "-b", "feat/x")
+    (d / "README.md").write_text("one")
+    git(d, "add", "README.md")
+    git(d, "commit", "-m", "docs: one")
+    mid = rev()
+    (d / "README.md").write_text("two")
+    git(d, "commit", "-am", "docs: two\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+    tip = rev()
+    card = "## Scorecard\nRisk: low\nFiles: 1\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: green\n"
+
+    def pr(head):
+        data.write_text(json.dumps({
+            "body": card, "files": [{"path": "README.md", "changeType": "MODIFIED"}], "changedFiles": 1,
+            "labels": [{"name": "risk:low"}], "baseRefName": "main", "baseRefOid": base, "headRefOid": head,
+        }))
+
+    merge = lambda: run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": "gh pr merge 3 --squash"}}, env)
+    pr(mid)
+    assert merge()[0] == 0
+    pr(tip)
+    code, _, err = merge()
+    assert code == 2 and "Co-Authored-By" in err, err
+    shutil.rmtree(d, ignore_errors=True)
+
+
 def test_no_agent_attribution():
     d = Path(tempfile.mkdtemp()).resolve()
     trailer = "Co-Authored-By: Claude <noreply@anthropic.com>"
@@ -485,6 +517,51 @@ def test_no_agent_attribution():
     allowed("git tag -l -n9")
     allowed("gh pr list --json title,body")
     allowed("git push origin HEAD\ngit log --oneline -1")
+    blocked('gh pr merge 5 --squash --body "x\\n\\n' + trailer + '"', "Co-Authored-By")
+    blocked('gh pr merge 5 --squash --subject "' + footer + '"', "Generated with")
+    blocked('gh-axi pr merge 5 --body "x\\n\\n' + trailer + '"', "Co-Authored-By")
+    blocked("gh pr merge 5 --body-file " + str(msg), "Co-Authored-By")
+    blocked('git merge feat -m "x\\n\\n' + trailer + '"', "Co-Authored-By")
+    blocked('git merge --no-ff --message="' + footer + '" feat', "Generated with")
+    blocked("git merge feat -F " + str(msg), "Co-Authored-By")
+    allowed('gh pr merge 5 --squash --body "clean"')
+    allowed("git merge feat")
+    allowed("git merge --no-ff -m 'merge feat' feat")
+    blocked("cat " + str(msg) + " | git commit -F -", "Co-Authored-By")
+    blocked("cd " + str(d) + " && cat msg.txt | git commit -F -", "Co-Authored-By")
+    blocked("git commit -F - < " + str(msg), "Co-Authored-By")
+    blocked("gh pr create --title t --body-file - < " + str(body), "Generated with")
+    blocked('git commit -m "$(cat ' + str(msg) + ')"', "Co-Authored-By")
+    blocked('gh pr create --title t --body "$(cat ' + str(body) + ')"', "Generated with")
+    blocked('git commit -F - <<< "$(cat ' + str(msg) + ')"', "Co-Authored-By")
+    allowed("cat " + str(clean_msg) + " | git commit -F -")
+    allowed("git commit -F - < " + str(clean_msg))
+    allowed("git commit -F - < " + str(d / "missing.txt"))
+    allowed('git commit -m "$(cat ' + str(d / "missing.txt") + ')"')
+    allowed("cat " + str(msg) + " | wc -l")
+    blocked("bash -c 'git commit -m \"x\\n\\n" + trailer + "\"'", "Co-Authored-By")
+    blocked("sh -c 'gh pr create --title t --body \"" + footer + "\"'", "Generated with")
+    blocked("bash -lc 'git commit -F " + str(msg) + "'", "Co-Authored-By")
+    blocked("eval 'git commit -m \"x\\n\\n" + trailer + "\"'", "Co-Authored-By")
+    blocked("zsh -c \"sh -c 'git commit -F " + str(msg) + "'\"", "Co-Authored-By")
+    allowed("bash -c 'git commit -m \"fine\"'")
+    allowed("bash -c 'echo hi'")
+    allowed("eval 'git status'")
+    git(d, "init", "-q")
+    for name, value in (
+        ("cc", "commit -m"),
+        ("sig", 'commit -m "x\\n\\n' + trailer + '"'),
+        ("sh", "!git commit -m"),
+        ("st", "status"),
+    ):
+        git(d, "config", "alias." + name, value)
+    blocked('git cc "x\\n\\n' + trailer + '"', "Co-Authored-By")
+    blocked("git sig", "Co-Authored-By")
+    blocked('git sh "x\\n\\n' + trailer + '"', "Co-Authored-By")
+    blocked("git -C " + str(d) + ' cc "' + footer + '"', "Generated with")
+    allowed('git cc "fine"')
+    allowed("git st")
+    allowed("git nosuchalias")
     assert run("no_agent_attribution.py", {})[0] == 0
     shutil.rmtree(d, ignore_errors=True)
 
