@@ -28,7 +28,7 @@ config.font_size = 13.0
 
 config.enable_tab_bar = true
 config.hide_tab_bar_if_only_one_tab = true
-config.window_decorations = "RESIZE"
+config.window_decorations = "TITLE | RESIZE"
 config.window_frame = {
 	font = wezterm.font("Hack Nerd Font", { weight = "Bold" }),
 }
