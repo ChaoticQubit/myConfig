@@ -28,6 +28,10 @@ let
       command = "/opt/homebrew/bin/uvx";
       args = [ "idea-reality-mcp@latest" ];
     };
+    playwright = {
+      command = "/opt/homebrew/bin/npx";
+      args = [ "-y" "@playwright/mcp@latest" "--headless" "--isolated" ];
+    };
   };
   sharedSkills = builtins.attrNames (
     lib.filterAttrs (_: kind: kind == "directory") (builtins.readDir ./agents/skills)
