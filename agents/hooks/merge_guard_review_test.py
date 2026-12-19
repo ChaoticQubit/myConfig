@@ -121,18 +121,33 @@ def test_merge_abort_and_unknown_ref():
     assert code == 2 and "cannot resolve" in err
 
 
+def commit_policy(d, text):
+    (d / ".claude").mkdir(exist_ok=True)
+    (d / ".claude" / "review-policy.json").write_text(text)
+    git(d, "add", ".claude/review-policy.json")
+    git(d, "commit", "-m", "chore: policy")
+
+
 def test_custom_policy_review_into():
     d = make_repo()
     with_feature(d)
-    (d / ".claude").mkdir()
-    (d / ".claude" / "review-policy.json").write_text(json.dumps({"review_into": ["release/*"]}))
+    commit_policy(d, json.dumps({"review_into": ["release/*"]}))
     stub, log = make_stub(1)
     env = {"REVIEW_RECORD_PY": stub}
     assert hook("git merge feat/x", d, env)[0] == 0
     git(d, "checkout", "-b", "release/1")
     assert hook("git merge feat/x", d, env)[0] == 2
-    (d / ".claude" / "review-policy.json").write_text("{not json")
+    commit_policy(d, "{not json")
     assert hook("git merge feat/x", d, env)[0] == 2
+
+
+def test_uncommitted_policy_edit_cannot_loosen_the_target():
+    d = make_repo()
+    with_feature(d)
+    (d / ".claude").mkdir()
+    (d / ".claude" / "review-policy.json").write_text(json.dumps({"review_into": ["release/*"]}))
+    stub, log = make_stub(1)
+    assert hook("git merge feat/x", d, {"REVIEW_RECORD_PY": stub})[0] == 2
 
 
 def test_exempt_under_myconfig_root():

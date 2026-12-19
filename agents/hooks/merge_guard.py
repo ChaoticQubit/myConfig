@@ -117,14 +117,18 @@ def is_exempt(top):
     return False
 
 
-def review_globs(top):
-    """Return the review_into globs of the repo, raising RouteError on a bad policy."""
-    return review_route.review_into(review_route.load_policy(top))
+def review_globs(top, branch):
+    """Return the review_into globs from the policy at branch's tip, raising RouteError if bad."""
+    for ref in ("refs/heads/" + branch, "refs/remotes/origin/" + branch):
+        if subprocess.run(["git", "-C", top, "rev-parse", "--verify", "-q", ref + "^{commit}"],
+                          capture_output=True).returncode == 0:
+            return review_route.review_into(review_route.load_policy(top, ref))
+    return review_route.review_into(None)
 
 
 def into_review_branch(top, branch):
     """Return True when branch is one of the repo's review_into branches."""
-    return any(review_route.glob_match(g, branch) for g in review_globs(top))
+    return any(review_route.glob_match(g, branch) for g in review_globs(top, branch))
 
 
 def record_script():

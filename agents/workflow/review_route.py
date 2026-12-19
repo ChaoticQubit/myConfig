@@ -4,7 +4,8 @@ Usage: review_route.py route --base REV --head REV [--repo DIR]
 Prints a Route as JSON: reviewer (coderabbit or claude), interrogate, tier,
 files, product_files, reasons. The route is computed from the changed paths
 alone, so no agent can supply facts. Policy lives in
-<toplevel>/.claude/review-policy.json; without it every path is product.
+<toplevel>/.claude/review-policy.json as committed at the base commit, so the
+branch under review cannot loosen it; without it every path is product.
 Exit 0 on success, 1 on bad input.
 """
 import argparse
@@ -93,23 +94,27 @@ def glob_match(glob, path):
     return glob_to_regex(glob).match(path) is not None
 
 
-def load_policy(repo):
-    """Return the repo's review policy dict, or None when it has none."""
-    top = git(repo, "rev-parse", "--show-toplevel").strip()
-    path = os.path.join(top, POLICY_PATH)
-    if not os.path.isfile(path):
-        return None
+def parse_policy(text, origin):
+    """Return the policy dict in text, raising RouteError when it is malformed."""
     try:
-        with open(path) as f:
-            policy = json.load(f)
-    except (OSError, ValueError) as e:
-        raise RouteError("unreadable review policy %s: %s" % (path, e))
+        policy = json.loads(text)
+    except ValueError as e:
+        raise RouteError("unreadable review policy %s: %s" % (origin, e))
     if not isinstance(policy, dict):
-        raise RouteError("review policy %s must be a JSON object" % path)
+        raise RouteError("review policy %s must be a JSON object" % origin)
     product = policy.get("product", [])
     if not isinstance(product, list) or not all(isinstance(g, str) for g in product):
-        raise RouteError("review policy %s: product must be a list of globs" % path)
+        raise RouteError("review policy %s: product must be a list of globs" % origin)
     return policy
+
+
+def load_policy(repo, rev):
+    """Return the review policy committed at rev, or None when rev has none."""
+    spec = "%s:%s" % (rev, POLICY_PATH.replace(os.sep, "/"))
+    present = subprocess.run(["git", "-C", repo, "cat-file", "-e", spec], capture_output=True)
+    if present.returncode != 0:
+        return None
+    return parse_policy(git(repo, "show", spec), spec)
 
 
 def product_paths(policy, files):
@@ -127,25 +132,6 @@ def review_into(policy):
     return list(policy["review_into"])
 
 
-def _no_product(ctx):
-    return not ctx["product"]
-
-
-def _small_and_calm(ctx):
-    return (
-        TIERS.index(ctx["tier"]) < TIERS.index(INTERROGATE_FROM)
-        and len(ctx["product"]) <= CLAUDE_MAX_PRODUCT_FILES
-        and ctx["count"] <= CLAUDE_MAX_FILES
-    )
-
-
-CLAUDE_RULES = [
-    ("no product file changed", _no_product),
-    ("small, non-high change: at most %d product files, %d files in all"
-     % (CLAUDE_MAX_PRODUCT_FILES, CLAUDE_MAX_FILES), _small_and_calm),
-]
-
-
 def route_for(files, policy):
     """Build the Route for a list of changed paths under policy."""
     assert all(isinstance(f, str) and f for f in files), "paths must be non-empty strings"
@@ -153,11 +139,21 @@ def route_for(files, policy):
     for f in files:
         tier = TIERS[max(TIERS.index(tier), TIERS.index(path_tier(f, behavior_neutral=False)))]
     product = product_paths(policy, files)
-    ctx = {"tier": tier, "product": product, "count": len(files)}
-    matched = [why for why, test in CLAUDE_RULES if test(ctx)]
-    reviewer = "claude" if matched else "coderabbit"
-    reasons = matched or ["no claude rule matched: tier %s, %d product files, %d files in all"
-                          % (tier, len(product), len(files))]
+    reasons = []
+    if TIERS.index(tier) >= TIERS.index(INTERROGATE_FROM):
+        reasons.append("a %s-tier path changed" % tier)
+    if POLICY_PATH.replace(os.sep, "/") in files:
+        reasons.append("the review policy itself changed")
+    if product and len(product) > CLAUDE_MAX_PRODUCT_FILES:
+        reasons.append("%d product files, more than %d" % (len(product), CLAUDE_MAX_PRODUCT_FILES))
+    if product and len(files) > CLAUDE_MAX_FILES:
+        reasons.append("%d files in all, more than %d" % (len(files), CLAUDE_MAX_FILES))
+    if reasons:
+        reviewer = "coderabbit"
+    else:
+        reviewer = "claude"
+        reasons.append("low-effect change: no high path, at most %d product files, %d files in all"
+                       % (CLAUDE_MAX_PRODUCT_FILES, CLAUDE_MAX_FILES))
     if policy is None:
         reasons.append("no review policy: every path is product")
     return Route(
@@ -170,7 +166,7 @@ def route_for(files, policy):
 def compute_route(repo, base, head):
     """Return the Route for base..head in repo."""
     base, head = resolve(repo, base), resolve(repo, head)
-    return route_for(changed_files(repo, base, head), load_policy(repo))
+    return route_for(changed_files(repo, base, head), load_policy(repo, base))
 
 
 def main(argv):

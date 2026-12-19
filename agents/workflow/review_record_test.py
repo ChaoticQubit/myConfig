@@ -214,6 +214,28 @@ def test_coderabbit_route_rejects_claude_evidence():
     shutil.rmtree(d)
 
 
+def test_high_path_outside_product_requires_coderabbit():
+    d = make_repo()
+    c0 = git(d, "rev-parse", "HEAD")
+    c1 = commit(d, {"package.json": "{}\n"})
+    review_claude(d, c0, c1, PRESERVED)
+    code, out, _ = check(d, c0, c1)
+    assert code == 1 and "coderabbit" in out
+    shutil.rmtree(d)
+
+
+def test_branch_cannot_narrow_the_policy_it_is_judged_by():
+    d = make_repo()
+    c0 = git(d, "rev-parse", "HEAD")
+    files = {".claude/review-policy.json": json.dumps({"product": ["nothing/**"]})}
+    files.update({"apps/%d.ts" % i: "x\n" for i in range(4)})
+    c1 = commit(d, files)
+    review_claude(d, c0, c1, PRESERVED)
+    code, out, _ = check(d, c0, c1)
+    assert code == 1 and "coderabbit" in out
+    shutil.rmtree(d)
+
+
 def test_high_tier_requires_interrogate():
     d = make_repo()
     c0 = git(d, "rev-parse", "HEAD")
