@@ -229,19 +229,22 @@ def test_push_to_a_review_branch_is_checked():
     assert hook("git push origin feat/x:dev", d, {"REVIEW_RECORD_PY": stub})[0] == 2
 
 
-def pr_world(threads, base_name="main", gh_threads_fail=False):
+def pr_world(threads, base_name="main", gh_threads_fail=False, drop_base=False):
     d = make_repo()
     base = git(d, "rev-parse", "HEAD")
     git(d, "checkout", "-b", "feat/x")
     head = commit(d, "README.md", "r")
     git(d, "checkout", "main")
     info = d / "pr.json"
-    info.write_text(json.dumps({
+    doc = {
         "body": "## Scorecard\nRisk: low\nFiles: 1\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: green\n",
         "files": [{"path": "README.md", "changeType": "ADDED"}], "changedFiles": 1,
         "labels": [{"name": "risk:low"}], "baseRefName": base_name,
         "baseRefOid": base, "headRefOid": head, "url": "https://github.com/o/r/pull/7",
-    }))
+    }
+    if drop_base:
+        del doc["baseRefName"]
+    info.write_text(json.dumps(doc))
     graph = d / "threads.json"
     graph.write_text(json.dumps({"data": {"repository": {"pullRequest": {"reviewThreads": {
         "pageInfo": {"hasNextPage": False}, "nodes": [{"isResolved": r} for r in threads]}}}}}))
@@ -288,6 +291,19 @@ def test_pr_in_an_exempt_repo_skips_the_review_rule():
     env = {"GH_BIN": gh, "REVIEW_RECORD_PY": stub, "MYCONFIG_ROOT": str(d.parent)}
     assert hook(f"{PR_MERGE} 7", d, env)[0] == 0
     assert calls(log) == []
+
+
+def test_pr_merge_blocks_when_gh_reports_no_base_branch():
+    stub, log = make_stub(0)
+    d, gh = pr_world([True], drop_base=True)
+    code, err = hook(f"{PR_MERGE} 7", d, {"GH_BIN": gh, "REVIEW_RECORD_PY": stub})
+    assert code == 2 and "baseRefName" in err, err
+    d, gh = pr_world([True], base_name="")
+    code, err = hook(f"{PR_MERGE} 7", d, {"GH_BIN": gh, "REVIEW_RECORD_PY": stub})
+    assert code == 2 and "baseRefName" in err, err
+    d, gh = pr_world([True], drop_base=True)
+    env = {"GH_BIN": gh, "REVIEW_RECORD_PY": stub, "MYCONFIG_ROOT": str(d.parent)}
+    assert hook(f"{PR_MERGE} 7", d, env)[0] == 2
 
 
 if __name__ == "__main__":

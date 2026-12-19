@@ -327,7 +327,7 @@ def pr_review_gap(info, cwd):
     """Return the reason a PR into a review_into branch lacks reviews or resolved threads, or None."""
     name = info.get("baseRefName")
     if not isinstance(name, str) or not name:
-        return None
+        return "gh reported no baseRefName, so the base branch and its review rule cannot be checked"
     top = toplevel(cwd)
     if top is not None and is_exempt(top):
         return None

@@ -463,7 +463,7 @@ def pr_info(paths, head, base, change="MODIFIED", changed=None, card=CARD):
         "body": card,
         "files": [{"path": p, "changeType": change} for p in paths],
         "changedFiles": len(paths) if changed is None else changed,
-        "labels": [{"name": "risk:medium"}],
+        "labels": [{"name": "risk:medium"}], "baseRefName": "main",
     }
     if head is not None:
         info["headRefOid"] = head
@@ -550,7 +550,7 @@ def test_merge_guard_cli_blocks_on_input_it_cannot_handle():
             payload = {"tool_name": "Bash", "cwd": d, "tool_input": {"command": "gh pr merge 12 --squash"}}
             return subprocess.run(
                 [sys.executable, str(hook)], input=json.dumps(payload), capture_output=True,
-                text=True, cwd=tempfile.gettempdir(), env={**os.environ, "GH_BIN": gh},
+                text=True, cwd=tempfile.gettempdir(), env={**os.environ, "GH_BIN": gh, "MYCONFIG_ROOT": str(Path(d).parent)},
             )
 
         surrogate = pr_info(gen_paths(11) + hand_paths(9), head, base)
@@ -580,7 +580,7 @@ def test_merge_guard_cli_asks_gh_for_the_shas_and_scores_at_the_payload_cwd():
             payload = {"tool_name": "Bash", "cwd": d, "tool_input": {"command": "gh pr merge 12 --squash"}}
             return subprocess.run(
                 [sys.executable, str(hook)], input=json.dumps(payload), capture_output=True,
-                text=True, cwd=tempfile.gettempdir(), env={**os.environ, "GH_BIN": gh},
+                text=True, cwd=tempfile.gettempdir(), env={**os.environ, "GH_BIN": gh, "MYCONFIG_ROOT": str(Path(d).parent)},
             )
 
         allowed = run_hook(head)

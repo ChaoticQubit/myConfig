@@ -253,7 +253,7 @@ def test_merge_guard():
     sha = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     data = d / "pr.json"
     gh = make_exe(d / "gh", f"echo \"$@\" > '{d}/args'\ncat '{data}'\n")
-    env = {"GH_BIN": gh}
+    env = {"GH_BIN": gh, "MYCONFIG_ROOT": str(d)}
 
     def body(tier="medium", files=5, rev=True, tests="green"):
         card = f"## Scorecard\nRisk: {tier}\nFiles: {files}\n"
@@ -265,7 +265,7 @@ def test_merge_guard():
             "body": b,
             "files": [{"path": f"f{i}", "changeType": "MODIFIED"} for i in range(nfiles)],
             "changedFiles": nfiles if changed is None else changed,
-            "labels": [{"name": label}], "baseRefOid": sha, "headRefOid": sha,
+            "labels": [{"name": label}], "baseRefName": "main", "baseRefOid": sha, "headRefOid": sha,
         }))
 
     merge = lambda cmd="gh pr merge 12 --squash": run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": cmd}}, env)
@@ -293,13 +293,13 @@ def test_merge_guard():
     assert code == 2 and "full list" in err, err
     pr(body(), changed="many")
     assert merge()[0] == 2
-    data.write_text(json.dumps({"baseRefOid": sha, "headRefOid": sha, 
+    data.write_text(json.dumps({"baseRefName": "main", "baseRefOid": sha, "headRefOid": sha,
         "body": body("low"), "files": [{"path": "src/auth/login.py", "changeType": "MODIFIED"}],
         "changedFiles": 1, "labels": [{"name": "risk:low"}],
     }))
     code, _, err = merge()
     assert code == 2 and "critical" in err
-    data.write_text(json.dumps({"baseRefOid": sha, "headRefOid": sha, 
+    data.write_text(json.dumps({"baseRefName": "main", "baseRefOid": sha, "headRefOid": sha,
         "body": body("low"), "files": [{"path": "README.md", "changeType": "MODIFIED"}],
         "changedFiles": 1, "labels": [{"name": "risk:low"}],
     }))
@@ -372,7 +372,7 @@ def test_merge_guard_scorecard_section():
     merge = lambda: run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": "gh pr merge 12"}}, env)
 
     def pr(b):
-        data.write_text(json.dumps({"baseRefOid": sha, "headRefOid": sha, 
+        data.write_text(json.dumps({"baseRefName": "main", "baseRefOid": sha, "headRefOid": sha,
             "body": b, "files": [{"path": "README.md", "changeType": "MODIFIED"}],
             "changedFiles": 1, "labels": [{"name": "risk:low"}],
         }))
