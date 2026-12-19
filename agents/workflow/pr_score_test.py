@@ -635,6 +635,60 @@ def test_ci_steps_only_trusts_the_planner_for_release_named_workflows():
     assert tier([".github/workflows/release.yml"], ci_steps_only=True) == "medium"
 
 
+def test_lockfile_bun_lock_is_high():
+    for p in ["bun.lock", "apps/web/bun.lock"]:
+        assert pr_score.path_tier(p, False) == "high", p
+        assert pr_score.path_tier(p, True) == "high", p
+
+
+def test_lockfile_bun_lockb_is_high():
+    for p in ["bun.lockb", "apps/web/bun.lockb"]:
+        assert pr_score.path_tier(p, False) == "high", p
+        assert pr_score.path_tier(p, True) == "high", p
+
+
+def test_lockfile_pnpm_lock_yaml_is_high():
+    for p in ["pnpm-lock.yaml", "apps/web/pnpm-lock.yaml"]:
+        assert pr_score.path_tier(p, False) == "high", p
+        assert pr_score.path_tier(p, True) == "high", p
+
+
+def test_lockfile_yarn_lock_is_high():
+    for p in ["yarn.lock", "apps/web/yarn.lock"]:
+        assert pr_score.path_tier(p, False) == "high", p
+        assert pr_score.path_tier(p, True) == "high", p
+
+
+def test_lockfile_poetry_lock_is_high():
+    for p in ["poetry.lock", "apps/web/poetry.lock"]:
+        assert pr_score.path_tier(p, False) == "high", p
+        assert pr_score.path_tier(p, True) == "high", p
+
+
+def test_lockfile_gemfile_lock_is_high():
+    for p in ["Gemfile.lock", "apps/web/Gemfile.lock"]:
+        assert pr_score.path_tier(p, False) == "high", p
+        assert pr_score.path_tier(p, True) == "high", p
+
+
+def test_lockfile_composer_lock_is_high():
+    for p in ["composer.lock", "apps/web/composer.lock"]:
+        assert pr_score.path_tier(p, False) == "high", p
+        assert pr_score.path_tier(p, True) == "high", p
+
+
+def test_lockfile_pipfile_lock_is_high():
+    for p in ["Pipfile.lock", "apps/web/Pipfile.lock"]:
+        assert pr_score.path_tier(p, False) == "high", p
+        assert pr_score.path_tier(p, True) == "high", p
+
+
+def test_lockfile_deno_lock_is_high():
+    for p in ["deno.lock", "apps/web/deno.lock"]:
+        assert pr_score.path_tier(p, False) == "high", p
+        assert pr_score.path_tier(p, True) == "high", p
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

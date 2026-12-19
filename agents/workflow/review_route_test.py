@@ -219,6 +219,15 @@ def test_bad_policy_is_an_error():
     shutil.rmtree(d)
 
 
+def test_bun_lock_only_change_routes_to_coderabbit():
+    d = make_repo({"product": ["apps/**"]})
+    base = git(d, "rev-parse", "HEAD")
+    head = commit(d, {"bun.lock": "{}\n"})
+    route = rr.compute_route(str(d), base, head)
+    assert route.product_files == [] and route.tier == "high" and route.reviewer == "coderabbit"
+    shutil.rmtree(d)
+
+
 def test_review_into_defaults_and_policy():
     assert "main" in rr.review_into(None) and "release/*" in rr.review_into(None)
     assert rr.review_into({"review_into": ["dev"]}) == ["dev"]

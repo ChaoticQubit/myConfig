@@ -39,7 +39,7 @@ CRITICAL = re.compile(
 )
 WORKFLOWS = re.compile(r"(^|/)\.github/workflows/")
 HIGH_OTHER = re.compile(
-    r"(^|/)(package(-lock)?\.json|Cargo\.(toml|lock)|go\.(mod|sum)|pyproject\.toml|uv\.lock|requirements[^/]*\.txt|flake\.(nix|lock))$"
+    r"(^|/)(package(-lock)?\.json|Cargo\.(toml|lock)|go\.(mod|sum)|pyproject\.toml|uv\.lock|bun\.lockb?|pnpm-lock\.yaml|yarn\.lock|poetry\.lock|Gemfile\.lock|composer\.lock|Pipfile\.lock|deno\.lock|requirements[^/]*\.txt|flake\.(nix|lock))$"
     r"|(^|/)(schema|migrations?)(/|\.|_|-)|\.sql$|\.proto$|openapi"
     r"|(^|/)(Makefile|makefile|GNUmakefile|\.gitattributes)$|\.mk$"
     r"|(^|/)crates/sdk/capgen/|(^|/)scripts/quality/(caps|capgen-coverage)\.mjs$"
