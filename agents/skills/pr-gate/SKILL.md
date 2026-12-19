@@ -45,7 +45,10 @@ Tests: green
 
 ## Merge policy
 
-- Low and medium: the planner merges after both reviews are back, the change's tests are green and no critical or high finding is unresolved.
+- Low and medium: the planner merges after every required review is recorded, the change's tests are green and no critical or high finding is unresolved.
 - High and critical: the planner opens the PR with the scorecard and stops. A human reviews and merges.
 - The release PR into master and the tag stay with the owner.
+- PR titles are Conventional Commits `type(scope)!: subject` (`commit_msg_guard.py`).
+- GitHub apps: Codex reviews every PR; the CodeRabbit app and Greptile only PRs into `main` (templates in `review-gate/templates/`). Every app comment is fixed or filed as an issue, and its thread is replied to and resolved before merge; critical and high are fixed in the same build.
+- `merge_guard.py` also requires `review_record.py check` to pass for the range before a landing on a `review_into` branch, and blocks the merge while any review thread is unresolved.
 - `merge_guard.py` blocks `gh pr merge` unless the scorecard allows it. It runs locally and does not stop a merge made outside the agent.

@@ -1,16 +1,22 @@
 ---
 name: review-gate
 description: >-
-  The two local reviews (CodeRabbit CLI and security-audit), severity map, findings
+  The routed local reviews (Claude reviewer or CodeRabbit queue, security-audit, interrogate), severity map, findings
   flow, keeping tests current, and the daily full-suite rounds. Use after a change's
   tests pass and before its PR opens, and when running the release PR.
 ---
 # Review gate
 
-After the change's own tests all pass, run exactly two reviews on the change's frozen base..head diff, both locally in the agent session and before any PR.
+After the change's own tests pass, review the change's frozen base..head diff locally, before any PR. Which reviews run is decided by script, not by the agent.
 
-1. **CodeRabbit.** The CLI on the committed diff, in a worktree whose HEAD is the tip: `coderabbit review --agent --committed --base-commit <base> --dir <worktree>`. Never the GitHub app on a PR: the free plan reviews about one PR an hour, the CLI three to four. The CLI sign-in lives outside the agent sandbox, so it runs unsandboxed. One queue per account, run by the leader, since the hourly limit is shared. Severity map: critical = critical, major = high, minor = medium, trivial and info = low.
-2. **Security.** The `security-audit` skill in focused mode on the same diff.
+1. **Route.** `python3 ~/myConfig/agents/workflow/review_route.py route --base <base> --head <head>` prints `reviewer` (`claude` or `coderabbit`), `interrogate`, `tier`, `files`, `product_files`, `reasons`. Rule: `claude` when there is no product file, or no path at high or critical, at most 3 product files and at most 15 files; else `coderabbit`. Product paths come from `.claude/review-policy.json` (`product`, `review_into`); without it every path is product. `interrogate` is true for tier high or critical.
+2. **Claude reviewer** (route `claude`). A fresh agent reads the diff and writes an evidence file whose last line is `behavior: preserved` or `behavior: changed`. "Preserved" means a simple change in non-critical code whose observable behavior stays the same. `changed` or no such line sends the change to CodeRabbit. Record with `review_record.py add --kind claude`.
+3. **CodeRabbit** (route `coderabbit`). Only through the queue: `review_queue.py enqueue --priority release|recheck|new [--version V] --base <base> --head <head> --worktree <dir> --out <file>`, then the one runner `review_queue.py run`. It waits out rate limits, retries transient errors twice and records the result itself. `coderabbit_guard.py` blocks a direct `coderabbit review`. The CLI sign-in lives outside the agent sandbox, so the runner runs unsandboxed. Severity map: critical = critical, major = high, minor = medium, trivial and info = low.
+4. **Security.** The `security-audit` skill in focused mode on the same diff, always. Record with `review_record.py add --kind security-audit`.
+5. **Interrogate.** For tier high or critical, run `interrogate` too and record `--kind interrogate`.
+6. **Record and check.** `review_record.py add --kind <kind> --base <base> --head <head> --evidence <file>` for each review (a CodeRabbit file must be `--agent` JSONL with a `complete` event and no `error` event). `review_record.py check --base <base> --head <head>` exits 0 only when every segment holds the kinds its route requires. `merge_guard.py` runs the same check and refuses a landing on a review branch otherwise.
+
+Queue priority, for CodeRabbit and security-audit alike: next release, then re-checks of critical and high fixes, then new reviews; older version first, one runner per queue, no polling between jobs.
 
 No other review: no DeepSec, no Codex Security, no `/code-review` track, no third reader. A Fable advisor consult is not a review.
 
@@ -19,6 +25,7 @@ No other review: no DeepSec, no Codex Security, no `/code-review` track, no thir
 - Critical and high are fixed in the same build. After such a fix, only the review that raised it re-checks that fix, once.
 - Medium and low go to the backlog for the next patch release; the change merges.
 - Tool missing (CLI absent, rate limit, auth): report the gap to the owner. Never substitute another reviewer or call the change reviewed. The PR scorecard then reads high (skill `pr-gate`).
+- A finding an attacker could use goes to a private draft security advisory, never a public issue (`advisory_guard.py` blocks the issue).
 - Nothing is edited while a review runs. Record each review's ID or output file on the ticket and in the PR scorecard.
 
 ## Severity

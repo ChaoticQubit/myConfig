@@ -58,6 +58,15 @@
         ]
       },
       {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/agent_cap.py\""
+          }
+        ]
+      },
+      {
         "hooks": [
           {
             "type": "command",
@@ -90,6 +99,40 @@
           {
             "type": "command",
             "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/no_agent_attribution.py\""
+          },
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/commit_msg_guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/coderabbit_guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/advisory_guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/agent_files_guard.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/ci_guard.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/agent_cap.py\""
           }
         ]
       },
@@ -217,12 +260,37 @@
         ]
       }
     ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/agent_cap.py\""
+          }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "hooks": [
           {
             "type": "command",
             "command": "\"/Users/chaoticqubit/.config/iterm2/it2\" handle-agent-hook"
+          },
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/agent_cap.py\""
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/agent_cap.py\""
           }
         ]
       }
