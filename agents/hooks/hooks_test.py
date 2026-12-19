@@ -58,6 +58,34 @@ def test_trunk_guard():
     assert bash(f"git -C {other} status", cwd=d)[0] == 0
 
 
+def test_stale_base_guard():
+    d = make_repo("main").resolve()
+    git(d, "checkout", "-b", "feat/rel")
+    (d / "r.txt").write_text("r1")
+    git(d, "add", ".")
+    git(d, "commit", "-m", "rel1")
+    old = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    (d / "r.txt").write_text("r2")
+    git(d, "commit", "-am", "rel2")
+    wt = d / ".claude" / "worktrees"
+    git(d, "worktree", "add", "-b", "w/stale", str(wt / "stale"), "main")
+    git(d, "worktree", "add", "-b", "w/good", str(wt / "good"), "feat/rel")
+    git(d, "worktree", "add", "-b", "w/old", str(wt / "old"), old)
+    bash = lambda cmd, cwd, env=None: run("stale_base_guard.py", {"tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": cmd}}, env)
+    code, _, err = bash("git commit -m x", wt / "stale")
+    assert code == 2 and "feat/rel" in err and "git checkout -B w/stale feat/rel" in err, (code, err)
+    assert bash("git commit -m x", wt / "good")[0] == 0
+    assert bash("git commit -m x", wt / "old")[0] == 0
+    assert bash("git status", wt / "stale")[0] == 0
+    assert bash(f"git -C {wt / 'stale'} commit -m x", d)[0] == 2
+    assert bash("git -c user.name=x commit -m x", wt / "stale")[0] == 2
+    assert bash("git commit -m x", d)[0] == 0
+    assert bash("git commit -m x", wt / "stale", env={"MYCONFIG_ROOT": str(d)})[0] == 0
+    git(d, "checkout", "main")
+    assert bash("git commit -m x", wt / "stale")[0] == 0
+    assert bash("git commit -m x", Path(tempfile.mkdtemp()))[0] == 0
+
+
 def test_project_layout_guard():
     root = Path(tempfile.mkdtemp()).resolve()
     repo = root / "proj"

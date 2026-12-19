@@ -94,6 +94,10 @@
           },
           {
             "type": "command",
+            "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/stale_base_guard.py\""
+          },
+          {
+            "type": "command",
             "command": "/usr/bin/python3 \"/Users/chaoticqubit/.claude/hooks/merge_guard.py\""
           },
           {
