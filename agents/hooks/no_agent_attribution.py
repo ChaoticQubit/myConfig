@@ -1,7 +1,7 @@
 """PreToolUse Bash hook: block agent attribution in commits, PRs and comments.
 
 Input: hook JSON on stdin (cwd, tool_input.command). Exit 2 with a reason on
-stderr when a publishing command carries a co-author trailer naming an agent,
+stderr when a publishing command carries any co-author trailer, whatever name it carries,
 the noreply@anthropic.com address, a "Generated with Claude" footer or a robot
 emoji Generated line. Publishing commands are git commit, git tag with an
 annotation, git notes, git merge with a message, the gh and gh-axi pr, issue
@@ -271,10 +271,8 @@ def file_paths(tokens, cwd):
 def reasons(text):
     """Return a label per banned attribution form this text carries."""
     out = []
-    for match in TRAILER.finditer(text):
-        if AGENT.search(match.group(0)):
-            out.append("a Co-Authored-By trailer naming an agent")
-            break
+    if TRAILER.search(text):
+        out.append("a Co-Authored-By trailer")
     if NOREPLY.search(text):
         out.append("the address noreply@anthropic.com")
     if GENERATED.search(text):
