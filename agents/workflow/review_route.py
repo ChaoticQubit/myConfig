@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pr_score import TIERS, path_tier
 
-CLAUDE_MAX_PRODUCT_FILES = 3
+CLAUDE_MAX_PRODUCT_FILES = 5
 CLAUDE_MAX_FILES = 15
 INTERROGATE_FROM = "high"
 DEFAULT_REVIEW_INTO = ["main", "master", "trunk", "dev", "release/*"]

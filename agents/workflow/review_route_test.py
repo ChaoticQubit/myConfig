@@ -90,19 +90,20 @@ def test_no_policy_every_path_is_product():
     assert route.product_files == ["docs/guide.md"]
     assert any("no review policy" in r for r in route.reasons)
     assert route.reviewer == "claude"
-    head2 = commit(d, {"a.py": "1\n", "b.py": "1\n", "c.py": "1\n", "d.py": "1\n"})
+    head2 = commit(d, {"a.py": "1\n", "b.py": "1\n", "c.py": "1\n", "d.py": "1\n",
+                       "e.py": "1\n", "f.py": "1\n"})
     route2 = rr.compute_route(str(d), head, head2)
-    assert route2.reviewer == "coderabbit" and len(route2.product_files) == 4
+    assert route2.reviewer == "coderabbit" and len(route2.product_files) == 6
     shutil.rmtree(d)
 
 
 def test_product_file_count_boundary():
     d = make_repo({"product": ["apps/**"]})
     base = git(d, "rev-parse", "HEAD")
-    three = commit(d, {"apps/%d.ts" % i: "x\n" for i in range(3)})
-    assert rr.compute_route(str(d), base, three).reviewer == "claude"
-    four = commit(d, {"apps/%d.ts" % i: "y\n" for i in range(3, 7)})
-    assert rr.compute_route(str(d), three, four).reviewer == "coderabbit"
+    five = commit(d, {"apps/%d.ts" % i: "x\n" for i in range(5)})
+    assert rr.compute_route(str(d), base, five).reviewer == "claude"
+    six = commit(d, {"apps/%d.ts" % i: "y\n" for i in range(5, 11)})
+    assert rr.compute_route(str(d), five, six).reviewer == "coderabbit"
     shutil.rmtree(d)
 
 
@@ -145,9 +146,9 @@ def test_policy_is_read_from_the_base_not_the_branch():
     d = make_repo({"product": ["apps/**"]})
     base = git(d, "rev-parse", "HEAD")
     narrowed = commit(d, {".claude/review-policy.json": json.dumps({"product": ["nothing/**"]}),
-                          **{"apps/%d.ts" % i: "x\n" for i in range(4)}})
+                          **{"apps/%d.ts" % i: "x\n" for i in range(6)}})
     route = rr.compute_route(str(d), base, narrowed)
-    assert len(route.product_files) == 4 and route.reviewer == "coderabbit"
+    assert len(route.product_files) == 6 and route.reviewer == "coderabbit"
     shutil.rmtree(d)
 
 
@@ -163,7 +164,7 @@ def test_policy_change_alone_routes_to_coderabbit():
 def test_uncommitted_policy_edit_is_ignored():
     d = make_repo({"product": ["apps/**"]})
     base = git(d, "rev-parse", "HEAD")
-    head = commit(d, {"apps/%d.ts" % i: "x\n" for i in range(4)})
+    head = commit(d, {"apps/%d.ts" % i: "x\n" for i in range(6)})
     (d / ".claude" / "review-policy.json").write_text(json.dumps({"product": ["nothing/**"]}))
     assert rr.compute_route(str(d), base, head).reviewer == "coderabbit"
     shutil.rmtree(d)
@@ -173,9 +174,10 @@ def test_policy_absent_at_base_makes_every_path_product():
     d = make_repo()
     base = git(d, "rev-parse", "HEAD")
     head = commit(d, {".claude/review-policy.json": json.dumps({"product": ["nothing/**"]}),
-                      "a.py": "1\n", "b.py": "1\n", "c.py": "1\n"})
+                      "a.py": "1\n", "b.py": "1\n", "c.py": "1\n",
+                      "d.py": "1\n", "e.py": "1\n"})
     route = rr.compute_route(str(d), base, head)
-    assert len(route.product_files) == 4 and route.reviewer == "coderabbit"
+    assert len(route.product_files) == 6 and route.reviewer == "coderabbit"
     shutil.rmtree(d)
 
 
