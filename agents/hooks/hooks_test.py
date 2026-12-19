@@ -313,7 +313,7 @@ def test_merge_guard_high_policy():
     (d / ".claude").mkdir()
     data = d / "pr.json"
     gh = make_exe(d / "gh", f"cat '{data}'\n")
-    env = {"GH_BIN": gh}
+    env = {"GH_BIN": gh, "MYCONFIG_ROOT": str(d)}
 
     def card(tier="high", rechecked="yes", tests="green"):
         text = f"## Scorecard\nRisk: {tier}\nCodeRabbit: cr-1\nsecurity-audit: sa-1\nTests: {tests}\n"
@@ -368,7 +368,7 @@ def test_merge_guard_scorecard_section():
     sha = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     data = d / "pr.json"
     gh = make_exe(d / "gh", f"cat '{data}'\n")
-    env = {"GH_BIN": gh}
+    env = {"GH_BIN": gh, "MYCONFIG_ROOT": str(d)}
     merge = lambda: run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": "gh pr merge 12"}}, env)
 
     def pr(b):
@@ -394,7 +394,7 @@ def test_merge_guard_commit_range():
     base = rev()
     data = d / "pr.json"
     gh = make_exe(d / "gh", f"cat '{data}'\n")
-    env = {"GH_BIN": gh}
+    env = {"GH_BIN": gh, "MYCONFIG_ROOT": str(d)}
     git(d, "checkout", "-b", "feat/x")
     (d / "README.md").write_text("one")
     git(d, "add", "README.md")

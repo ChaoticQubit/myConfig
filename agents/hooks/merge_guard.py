@@ -14,6 +14,16 @@ starts with that prefix and is not main or master, and the card says
 A commit message in base..head that carries agent attribution refuses the
 merge, and so does a range that cannot be read from the checkout.
 Critical never passes. Exit 2 with the reason on stderr otherwise.
+
+Landing work on a review_into branch (`.claude/review-policy.json`, default
+main, master, trunk, dev, release/*) also needs `review_record.py check` to
+cover merge-base..incoming. Covered: `git merge`, `git pull` (incoming is the
+local remote-tracking ref, nothing is fetched), `git cherry-pick` (each
+commit's parent..commit), `git push` onto such a branch, and `gh pr merge`,
+which also needs every review thread resolved. Only real command words match,
+never heredoc bodies or quoted arguments. Not covered: `update-ref`,
+`branch -f`, `reset`, `rebase`, `push --all` and `--mirror`. Repos under
+~/myConfig, ~/.dotfiles or MYCONFIG_ROOT are exempt from the review rule.
 """
 import json
 import os
@@ -23,18 +33,316 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "workflow"))
 import pr_score
-import no_agent_attribution
+import review_route
+import no_agent_attribution as parse
 
-MERGE = re.compile(r"\bgh(?:-axi)?\s+pr\s+merge\b((?:\s+\S+)*)")
 EXEMPT_CHANGES = ("ADDED", "MODIFIED", "DELETED")
+GH_VALUE_FLAGS = ("-R", "--repo", "-b", "--body", "-F", "--body-file", "-t", "--subject", "--match-head-commit", "-A", "--author-email")
+MERGE_VALUE = ("-m", "--message", "-F", "--file", "-s", "--strategy", "-X", "--strategy-option", "--into-name")
+PICK_VALUE = ("-m", "--mainline", "-s", "--strategy", "-X", "--strategy-option")
+PULL_VALUE = MERGE_VALUE + ("--depth", "--deepen", "--shallow-since", "-j", "--jobs", "-o", "--server-option", "--upload-pack", "--refmap", "--negotiation-tip")
+PUSH_VALUE = ("--repo", "--receive-pack", "--exec", "-o", "--push-option")
+MAX_DEPTH = 3
+THREADS_QUERY = (
+    "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p)"
+    "{reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}}}}"
+)
 
 
-def pr_ref(args):
-    """Return the first non-flag token after `pr merge`, or None for the current branch."""
-    for token in args.split():
-        if not token.startswith("-"):
-            return token
+def positionals(args, value_flags):
+    """Return the non-option words of args, skipping the values of value_flags."""
+    out = []
+    rest = list(args)
+    while rest:
+        token = rest.pop(0)
+        if token == "--":
+            out.extend(rest)
+            break
+        if token.startswith("-") and len(token) > 1:
+            if parse.flag_name(token) in value_flags and "=" not in token and rest:
+                rest.pop(0)
+            continue
+        out.append(token)
+    return out
+
+
+def gh_merge_ref(span):
+    """Return (True, ref or None) when a gh span is `pr merge`, else (False, None)."""
+    words = positionals(span[1:], GH_VALUE_FLAGS)
+    if words[:2] != ["pr", "merge"]:
+        return False, None
+    return True, (words[2] if len(words) > 2 else None)
+
+
+def git_parts(span, cwd):
+    """Return (directory, subcommand, arguments) of a git span, applying -C."""
+    rest = span[1:]
+    while rest:
+        token = rest[0]
+        if token == "-C" and len(rest) > 1:
+            cwd = os.path.join(cwd, os.path.expanduser(rest[1]))
+            rest = rest[2:]
+        elif parse.flag_name(token) in parse.GIT_GLOBAL_VALUE and "=" not in token:
+            rest = rest[2:]
+        elif token.startswith("-"):
+            rest = rest[1:]
+        else:
+            break
+    return cwd, (rest[0] if rest else None), rest[1:]
+
+
+def git_out(repo, *args):
+    """Return (exit code, stripped stdout) of a git command in repo."""
+    done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+    return done.returncode, done.stdout.strip()
+
+
+def toplevel(cwd):
+    """Return the real repository top-level of cwd, or None outside a repository."""
+    if not os.path.isdir(cwd):
+        return None
+    code, out = git_out(cwd, "rev-parse", "--show-toplevel")
+    return os.path.realpath(out) if code == 0 and out else None
+
+
+def is_exempt(top):
+    """Return True when the repository lives under ~/myConfig or ~/.dotfiles."""
+    roots = [os.environ.get("MYCONFIG_ROOT") or "~/myConfig", "~/.dotfiles"]
+    for root in (os.path.realpath(os.path.expanduser(r)) for r in roots):
+        if top == root or top.startswith(root + os.sep):
+            return True
+    return False
+
+
+def review_globs(top):
+    """Return the review_into globs of the repo, raising RouteError on a bad policy."""
+    return review_route.review_into(review_route.load_policy(top))
+
+
+def into_review_branch(top, branch):
+    """Return True when branch is one of the repo's review_into branches."""
+    return any(review_route.glob_match(g, branch) for g in review_globs(top))
+
+
+def record_script():
+    """Return the review_record.py path, or None when it cannot be found."""
+    path = os.environ.get("REVIEW_RECORD_PY") or os.path.join(
+        os.path.dirname(os.path.realpath(__file__)), "..", "workflow", "review_record.py")
+    return path if os.path.isfile(path) else None
+
+
+def review_gap(top, base, head, what):
+    """Return the reason base..head is not review-covered, or None when it is."""
+    script = record_script()
+    if script is None:
+        return f"review_record.py was not found, so {what} cannot be verified"
+    done = subprocess.run(
+        [sys.executable, script, "check", "--repo", top, "--base", base, "--head", head],
+        capture_output=True, text=True)
+    if done.returncode == 0:
+        return None
+    detail = "; ".join((done.stdout + done.stderr).split("\n")[:5]).strip("; ")
+    return f"{what} has no recorded review: {detail}"
+
+
+def resolve_commit(top, rev):
+    """Return the commit sha rev names in top, or None."""
+    code, out = git_out(top, "rev-parse", "--verify", "-q", rev + "^{commit}")
+    return out if code == 0 and out else None
+
+
+def land(top, branch, incoming, what):
+    """Return the reason incoming may not land on the checked-out branch, or None when reviews cover it."""
+    sha = resolve_commit(top, incoming)
+    if sha is None:
+        return f"{what}: cannot resolve {incoming} without fetching; fetch it first"
+    code, base = git_out(top, "merge-base", "HEAD", sha)
+    if code != 0 or not base:
+        return f"{what}: no merge-base between {branch} and {incoming}"
+    return review_gap(top, base, sha, f"{what} onto {branch}")
+
+
+def current_branch(top):
+    """Return the checked-out branch of top, or None when HEAD is detached."""
+    code, out = git_out(top, "symbolic-ref", "-q", "--short", "HEAD")
+    return out if code == 0 and out else None
+
+
+def merge_refs(rest):
+    """Return the refs a git merge names, or None when it only manages a merge in progress."""
+    if any(t in ("--abort", "--continue", "--quit") for t in rest):
+        return None
+    return positionals(rest, MERGE_VALUE) or ["@{upstream}"]
+
+
+def pull_ref(top, branch, rest):
+    """Return the remote-tracking ref a git pull would merge."""
+    words = positionals(rest, PULL_VALUE)
+    code, remote = git_out(top, "config", "--get", f"branch.{branch}.remote")
+    remote = words[0] if words else (remote if code == 0 and remote else "origin")
+    if len(words) > 1:
+        name = words[1].split(":")[0].replace("refs/heads/", "", 1)
+    else:
+        code, merge = git_out(top, "config", "--get", f"branch.{branch}.merge")
+        name = merge.replace("refs/heads/", "", 1) if code == 0 and merge else branch
+    return f"refs/remotes/{remote}/{name}"
+
+
+def pick_commits(top, rest):
+    """Return the commits a cherry-pick names, expanding ranges, or None when it only manages a pick in progress."""
+    if any(t in ("--abort", "--continue", "--quit", "--skip") for t in rest):
+        return None
+    out = []
+    for word in positionals(rest, PICK_VALUE):
+        code, listed = git_out(top, "rev-list", "--reverse", word if ".." in word else "-1", *([] if ".." in word else [word]))
+        if code != 0 or not listed:
+            return [word]
+        out.extend(listed.split())
+    return out
+
+
+def push_pairs(top, rest):
+    """Return (source, destination) pairs of a git push, destination without refs/heads/."""
+    words = positionals(rest, PUSH_VALUE)
+    specs = words[1:]
+    if not specs:
+        branch = current_branch(top)
+        return [(branch, branch)] if branch else []
+    pairs = []
+    for spec in specs:
+        spec = spec.lstrip("+")
+        src, _, dst = spec.partition(":")
+        pairs.append((src, dst if ":" in spec else src))
+    return [(s, d.replace("refs/heads/", "", 1)) for s, d in pairs if d]
+
+
+def push_reason(top, rest):
+    """Return the reason this git push may not send unreviewed work to a review_into branch."""
+    if any(t in ("-d", "--delete") for t in rest):
+        return None
+    words = positionals(rest, PUSH_VALUE)
+    remote = words[0] if words else "origin"
+    for src, dst in push_pairs(top, rest):
+        if not src or not into_review_branch(top, dst):
+            continue
+        tracking = f"refs/heads/{dst}" if remote == "." else f"refs/remotes/{remote}/{dst}"
+        sha = resolve_commit(top, src)
+        if sha is None:
+            return f"git push {src}: cannot resolve the source"
+        base = resolve_commit(top, tracking)
+        if base is None:
+            return f"git push to {dst}: {tracking} is unknown here; fetch it first"
+        code, mb = git_out(top, "merge-base", base, sha)
+        if code != 0 or not mb:
+            return f"git push to {dst}: no merge-base with {tracking}"
+        why = review_gap(top, mb, sha, f"git push {src}:{dst}")
+        if why:
+            return why
     return None
+
+
+def git_landing(span, cwd):
+    """Return the reason a git span lands unreviewed work on a review_into branch, or None."""
+    where, sub, rest = git_parts(span, cwd)
+    if sub not in ("merge", "pull", "cherry-pick", "push"):
+        return None
+    top = toplevel(where)
+    if top is None or is_exempt(top):
+        return None
+    if sub == "push":
+        return push_reason(top, rest)
+    branch = current_branch(top)
+    if branch is None or not into_review_branch(top, branch):
+        return None
+    if sub == "merge":
+        refs = merge_refs(rest)
+        for ref in refs or []:
+            why = land(top, branch, ref, f"git merge {ref}")
+            if why:
+                return why
+    elif sub == "pull":
+        return land(top, branch, pull_ref(top, branch, rest), "git pull")
+    else:
+        for commit in pick_commits(top, rest) or []:
+            sha = resolve_commit(top, commit)
+            parent = resolve_commit(top, commit + "^")
+            if sha is None or parent is None:
+                return f"git cherry-pick {commit}: cannot resolve the commit or its parent"
+            why = review_gap(top, parent, sha, f"git cherry-pick {commit} onto {branch}")
+            if why:
+                return why
+    return None
+
+
+def scan(tokens, cwd, depth=0):
+    """Return (landing reason or None, list of (pr ref, cwd) for each gh pr merge) in these tokens."""
+    prs = []
+    for stmt in parse.statements(tokens):
+        if stmt and stmt[0] == "cd" and len(stmt) > 1:
+            cwd = os.path.join(cwd, os.path.expanduser(stmt[1]))
+            continue
+        for span in parse.spans(stmt):
+            if parse.program_of(span[0]) == "git":
+                why = git_landing(span, cwd)
+                if why:
+                    return why, prs
+            else:
+                found, ref = gh_merge_ref(span)
+                if found:
+                    prs.append((ref, cwd))
+    if depth < MAX_DEPTH:
+        for inner in parse.inner_commands(tokens):
+            why, more = scan(parse.tokens_of(inner), cwd, depth + 1)
+            if why:
+                return why, prs
+            prs.extend(more)
+    return None, prs
+
+
+def threads_gap(info, cwd):
+    """Return the reason the PR's review threads are not all resolved, or None."""
+    m = re.match(r"https://[^/]+/([^/]+)/([^/]+)/pull/(\d+)", info.get("url") or "")
+    if not m:
+        return "the PR JSON has no url, so its review threads cannot be read"
+    args = [os.environ.get("GH_BIN", "gh"), "api", "graphql", "-f", "query=" + THREADS_QUERY,
+            "-f", "o=" + m.group(1), "-f", "n=" + m.group(2), "-F", "p=" + m.group(3)]
+    done = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+    try:
+        node = json.loads(done.stdout)["data"]["repository"]["pullRequest"]["reviewThreads"]
+        nodes = node["nodes"]
+        more = node["pageInfo"]["hasNextPage"]
+    except (ValueError, KeyError, TypeError):
+        return "gh could not list the PR's review threads"
+    if done.returncode != 0 or not isinstance(nodes, list):
+        return "gh could not list the PR's review threads"
+    open_count = sum(1 for n in nodes if not isinstance(n, dict) or n.get("isResolved") is not True)
+    if open_count:
+        return f"{open_count} review thread(s) are unresolved"
+    if more:
+        return "the PR has more than 100 review threads; resolve them and re-run"
+    return None
+
+
+def pr_review_gap(info, cwd):
+    """Return the reason a PR into a review_into branch lacks reviews or resolved threads, or None."""
+    name = info.get("baseRefName")
+    if not isinstance(name, str) or not name:
+        return None
+    top = toplevel(cwd)
+    if top is not None and is_exempt(top):
+        return None
+    if top is None:
+        return "the PR cannot be checked for recorded reviews outside a repository"
+    if not into_review_branch(top, name):
+        return None
+    shas = [info.get("baseRefOid"), info.get("headRefOid")]
+    if not all(isinstance(s, str) and pr_score.FULL_SHA.match(s) for s in shas):
+        return "gh gave no full base and head sha, so recorded reviews cannot be checked"
+    code, base = git_out(top, "merge-base", *shas)
+    if code != 0 or not base:
+        return f"no merge-base for {shas[0][:12]} and {shas[1][:12]} in this checkout; fetch both and re-run"
+    why = review_gap(top, base, shas[1], f"the merge into {name}")
+    return why or threads_gap(info, cwd)
 
 
 def scorecard(body):
@@ -99,7 +407,7 @@ def attributed_commit(info, cwd):
     if done.returncode != 0:
         return f"{shas[0][:12]}..{shas[1][:12]} is not readable in this checkout; fetch both shas and re-run"
     for message in done.stdout.split("\0"):
-        found = no_agent_attribution.reasons(message.replace("\\n", "\n"))
+        found = parse.reasons(message.replace("\\n", "\n"))
         if found:
             return f"a commit in {shas[0][:12]}..{shas[1][:12]} carries {found[0]}"
     return None
@@ -153,7 +461,7 @@ def refusal(info, prefix=None, cwd=None):
 def decide(payload, ref):
     """Return 0 when the agent may merge the PR, or 2 after printing why it may not."""
     cwd = payload.get("cwd") or os.getcwd()
-    fields = "body,files,changedFiles,labels,baseRefName,headRefOid,baseRefOid"
+    fields = "body,files,changedFiles,labels,baseRefName,headRefOid,baseRefOid,url"
     args = [os.environ.get("GH_BIN", "gh"), "pr", "view"] + ([ref] if ref else []) + ["--json", fields]
     p = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
     try:
@@ -163,7 +471,7 @@ def decide(payload, ref):
     if not isinstance(info, dict):
         print("Blocked: could not read the PR to verify its scorecard.", file=sys.stderr)
         return 2
-    why = refusal(info, high_prefix(cwd), cwd)
+    why = refusal(info, high_prefix(cwd), cwd) or pr_review_gap(info, cwd)
     if why:
         print(f"Blocked merge: {why}.", file=sys.stderr)
         return 2
@@ -172,13 +480,22 @@ def decide(payload, ref):
 
 def main():
     payload = json.load(sys.stdin)
-    m = MERGE.search(payload.get("tool_input", {}).get("command", ""))
-    if not m:
+    command = payload.get("tool_input", {}).get("command", "")
+    if not command or not parse.HINT.search(command):
         return 0
+    cwd = os.path.realpath(payload.get("cwd") or os.getcwd())
     try:
-        return decide(payload, pr_ref(m.group(1)))
+        why, prs = scan(parse.tokens_of(command), cwd)
+        if why:
+            print(f"Blocked merge: {why}.", file=sys.stderr)
+            return 2
+        for ref, where in prs:
+            code = decide({"cwd": where}, ref)
+            if code:
+                return code
+        return 0
     except Exception as err:
-        print(f"Blocked merge: the scorecard check raised {type(err).__name__}.", file=sys.stderr)
+        print(f"Blocked merge: the merge check raised {type(err).__name__}.", file=sys.stderr)
         return 2
 
 
