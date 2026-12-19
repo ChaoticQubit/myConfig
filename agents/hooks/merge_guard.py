@@ -19,8 +19,11 @@ Landing work on a review_into branch (`.claude/review-policy.json`, default
 main, master, trunk, dev, release/*) also needs `review_record.py check` to
 cover merge-base..incoming. Covered: `git merge`, `git pull` (incoming is the
 local remote-tracking ref, nothing is fetched), `git cherry-pick` (each
-commit's parent..commit), `git push` onto such a branch, and `gh pr merge`,
-which also needs every review thread resolved. Only real command words match,
+commit's parent..commit), `git push` whose destination is such a branch and
+whose source is not that same-named local branch, and `gh pr merge`, which also
+needs every review thread resolved. Pushing local X to remote X (`git push -u
+origin dev`, `HEAD:dev` while on dev, a bare `git push` on dev) only publishes
+work whose landing on X the checks above already gated, so it passes. Only real command words match,
 never heredoc bodies or quoted arguments. Not covered: `update-ref`,
 `branch -f`, `reset`, `rebase`, `push --all` and `--mirror`. Repos under
 ~/myConfig, ~/.dotfiles or MYCONFIG_ROOT are exempt from the review rule.
@@ -216,6 +219,13 @@ def push_pairs(top, rest):
     return [(s, d.replace("refs/heads/", "", 1)) for s, d in pairs if d]
 
 
+def same_local_branch(top, src, dst):
+    """Return True when src names the local branch dst, which makes the push a publish and not a landing."""
+    if src == "HEAD":
+        src = current_branch(top) or src
+    return src.replace("refs/heads/", "", 1) == dst
+
+
 def push_reason(top, rest):
     """Return the reason this git push may not send unreviewed work to a review_into branch."""
     if any(t in ("-d", "--delete") for t in rest):
@@ -224,6 +234,8 @@ def push_reason(top, rest):
     remote = words[0] if words else "origin"
     for src, dst in push_pairs(top, rest):
         if not src or not into_review_branch(top, dst):
+            continue
+        if same_local_branch(top, src, dst):
             continue
         tracking = f"refs/heads/{dst}" if remote == "." else f"refs/remotes/{remote}/{dst}"
         sha = resolve_commit(top, src)

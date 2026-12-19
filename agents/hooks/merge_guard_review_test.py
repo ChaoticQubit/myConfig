@@ -229,6 +229,41 @@ def test_push_to_a_review_branch_is_checked():
     assert hook("git push origin feat/x:dev", d, {"REVIEW_RECORD_PY": stub})[0] == 2
 
 
+def test_push_of_a_branch_to_its_own_name_is_publishing():
+    d = make_repo(branch="dev")
+    git(d, "checkout", "-b", "feat/x")
+    commit(d, "b.txt")
+    git(d, "checkout", "dev")
+    env = {"REVIEW_RECORD_PY": make_stub(1)[0]}
+    for cmd in ("git push origin dev", "git push -u origin dev", "git push origin dev:dev",
+                "git push origin dev:refs/heads/dev", "git push origin refs/heads/dev:dev",
+                "git push origin HEAD:dev", "git push", "git push -u origin", "git push . dev:dev"):
+        assert hook(cmd, d, env)[0] == 0, cmd
+
+
+def test_push_onto_a_review_branch_from_another_ref_is_gated_without_a_remote():
+    d = make_repo(branch="dev")
+    git(d, "checkout", "-b", "feat/x")
+    commit(d, "b.txt")
+    env = {"REVIEW_RECORD_PY": make_stub(1)[0]}
+    for cmd in ("git push origin feat/x:dev", "git push origin HEAD:dev", "git push . feat/x:dev",
+                "git push origin HEAD:refs/heads/dev", "git push origin +feat/x:dev"):
+        assert hook(cmd, d, env)[0] == 2, cmd
+    assert hook("git push origin dev", d, env)[0] == 0
+
+
+def test_publishing_a_review_branch_to_a_new_empty_remote_passes():
+    d = make_repo(branch="dev")
+    bare = Path(os.path.realpath(tempfile.mkdtemp()))
+    git(bare, "init", "--bare", "-b", "dev")
+    git(d, "remote", "add", "origin", str(bare))
+    env = {"REVIEW_RECORD_PY": make_stub(1)[0]}
+    assert hook("git push -u origin dev", d, env)[0] == 0
+    git(d, "checkout", "-b", "feat/x")
+    assert hook("git push origin feat/x:dev", d, env)[0] == 2
+    assert hook("git push origin HEAD:dev", d, env)[0] == 2
+
+
 def pr_world(threads, base_name="main", gh_threads_fail=False, drop_base=False):
     d = make_repo()
     base = git(d, "rev-parse", "HEAD")
