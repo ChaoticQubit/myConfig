@@ -13,7 +13,7 @@ import sys
 
 from no_agent_attribution import (
     HINT, alias_commands, base_dir, flag_name, git_subcommand, inner_commands,
-    piped_paths, program_of, spans, tokens_of, MAX_DEPTH,
+    piped_paths, program_of, spans, tokens_of, MAX_DEPTH, here_strings,
 )
 
 TYPES = "feat|fix|chore|docs|refactor|perf|test|build|ci|style|revert"
@@ -118,7 +118,7 @@ def check_subject(subject, what):
         what, subject[:60], TYPES.replace("|", " "))
 
 
-def span_refusal(span, command, root, bodies):
+def span_refusal(span, command, root, bodies, strings):
     """Return the reason this git or gh span carries a bad subject, or None."""
     program = program_of(span[0])
     if program == "git":
@@ -132,9 +132,8 @@ def span_refusal(span, command, root, bodies):
             if kind == "m":
                 text = resolve(value, root)
             elif value == "-":
-                if "<<<" in span and span.index("<<<") + 1 < len(span):
-                    text = span[span.index("<<<") + 1]
-                    text = resolve(text, root)
+                if strings:
+                    text = resolve(strings.pop(0), root)
                 elif bodies:
                     text = bodies.pop(0)
                 else:
@@ -165,8 +164,9 @@ def refusal(command, cwd, depth=0):
     tokens = tokens_of(command)
     root = base_dir(command, cwd)
     bodies = heredoc_bodies(command)
+    strings = here_strings(command)
     for span in spans(tokens):
-        why = span_refusal(span, command, root, bodies)
+        why = span_refusal(span, command, root, bodies, strings)
         if why:
             return why
     if depth >= MAX_DEPTH:

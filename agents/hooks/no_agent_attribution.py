@@ -42,6 +42,9 @@ FILE_FLAGS = ("-F", "--file", "--body-file", "--notes-file", "--message-file", "
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
 SHELL_C = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
 MAX_DEPTH = 3
+REDIRECT_OP = re.compile(r"^(?:&>>?|>>?&?|>\||<&?|<>|<<<)$")
+REDIRECT_WORD = re.compile(r"^(?:\d*(?:>>?&?|<&?|>\|)|&>>?)")
+FD = re.compile(r"^\d+$")
 PIPED_NAME = r"[^\s;&|<>()$`\"']+"
 CAT_READ = re.compile(r"\bcat\s+(?:-\S+\s+)*(" + PIPED_NAME + ")")
 REDIRECT_READ = re.compile(r"(?<![<\d])<(?![<(])\s*(" + PIPED_NAME + ")")
@@ -55,24 +58,88 @@ GIT_BUILTIN = frozenset((
 ).split())
 
 
-def lex_tokens(command):
-    """Return the command's tokens, with heredoc bodies and separators dropped."""
+def lexed(command):
+    """Return (token, end offset) pairs of the command, one per shell word or operator."""
     lex = shlex.shlex(command, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
     lex.commenters = ""
     out = []
+    for token in lex:
+        out.append((token, lex.instream.tell() - len(lex._pushback_chars)))
+    return out
+
+
+def lex_tokens(command):
+    """Return the command's tokens, with heredoc bodies, redirections and separators dropped."""
+    out = []
     delimiter = None
     pending = False
-    for token in lex:
+    skip = False
+    items = lexed(command)
+    for i, (token, end) in enumerate(items):
         if pending:
             delimiter, pending = token, False
         elif delimiter is not None:
             if token == delimiter:
                 delimiter = None
+        elif skip:
+            skip = False
         elif token.startswith("<<") and token != "<<<":
             pending = True
+        elif REDIRECT_OP.match(token):
+            nxt = items[i + 1][0] if i + 1 < len(items) else ""
+            skip = not nxt.startswith("(")
+            if out and out[-1] is not None and FD.match(out[-1]) and fd_adjacent(command, items, i, out[-1]):
+                out.pop()
         else:
             out.append(None if token in SEPARATORS else token)
+    return out
+
+
+def here_strings(command):
+    """Return the word after each <<< in the command, skipping heredoc bodies; [] on bad quoting."""
+    out = []
+    delimiter = None
+    pending = False
+    take = False
+    try:
+        items = lexed(command)
+    except ValueError:
+        return out
+    for token, _ in items:
+        if pending:
+            delimiter, pending = token, False
+        elif delimiter is not None:
+            if token == delimiter:
+                delimiter = None
+        elif take:
+            out.append(token)
+            take = False
+        elif token == "<<<":
+            take = True
+        elif token.startswith("<<"):
+            pending = True
+    return out
+
+
+def fd_adjacent(command, items, i, fd):
+    """Return True when the descriptor word fd sits directly against the operator items[i]."""
+    op, end = items[i]
+    start = end - len(op) - (1 if command[end - 1].isspace() else 0)
+    return start >= len(fd) and command[start - len(fd):start] == fd
+
+
+def strip_redirects(words):
+    """Drop redirections from whitespace-split words, for input the lexer cannot read."""
+    out = []
+    skip = False
+    for word in words:
+        if skip:
+            skip = False
+        elif REDIRECT_WORD.match(word):
+            skip = REDIRECT_OP.match(word.lstrip("0123456789")) is not None
+        else:
+            out.append(word)
     return out
 
 
@@ -81,7 +148,7 @@ def tokens_of(command):
     try:
         return lex_tokens(command)
     except ValueError:
-        return [None if t in SEPARATORS else t for t in command.split()]
+        return [None if t in SEPARATORS else t for t in strip_redirects(command.split())]
 
 
 def flag_name(token):
