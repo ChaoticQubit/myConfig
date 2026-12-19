@@ -1,15 +1,30 @@
 {
+  "cleanupPeriodDays": 180,
   "env": {
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
     "CLAUDE_CODE_AUTO_CONNECT_IDE": "true",
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
   },
-  "model": "haiku",
-  "cleanupPeriodDays": 180,
-  "includeCoAuthoredBy": false,
   "attribution": {
     "commit": "",
     "pr": ""
+  },
+  "includeCoAuthoredBy": false,
+  "permissions": {
+    "deny": [
+      "Bash(*rebuild.sh*)",
+      "Bash(*darwin-rebuild*)",
+      "Bash(*home-manager switch*)"
+    ],
+    "ask": [
+      "Bash(brew install*)",
+      "Bash(npm install -g*)",
+      "Bash(nix profile install*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git reset --hard*)",
+      "Bash(git branch -D*)"
+    ]
   },
   "hooks": {
     "Notification": [
@@ -372,22 +387,6 @@
       "**Primary use of Claude Code**: software development",
       "**Trusted repo**: ChaoticQubit/ScholarScope (private) at /Users/chaoticqubit/Code/ScholarScope, and its origin remote",
       "**Org-specific CLIs**: None configured — `gh-axi` and `npx` appeared once each in this project's transcripts, too infrequent to treat as routine org tooling"
-    ]
-  },
-  "permissions": {
-    "deny": [
-      "Bash(*rebuild.sh*)",
-      "Bash(*darwin-rebuild*)",
-      "Bash(*home-manager switch*)"
-    ],
-    "ask": [
-      "Bash(brew install*)",
-      "Bash(npm install -g*)",
-      "Bash(nix profile install*)",
-      "Bash(git push --force*)",
-      "Bash(git push -f*)",
-      "Bash(git reset --hard*)",
-      "Bash(git branch -D*)"
     ]
   }
 }
