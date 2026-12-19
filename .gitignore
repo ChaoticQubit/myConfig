@@ -10,3 +10,4 @@ __pycache__/
 *.log
 agents/skills/synced/
 agents/skills/.trash/
+.claude/worktrees/
