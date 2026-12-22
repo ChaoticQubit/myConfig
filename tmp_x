@@ -1,0 +1,85 @@
+== commit_msg_guard
+181:def main():
+182-    payload = json.load(sys.stdin, strict=False)
+183-    command = payload.get("tool_input", {}).get("command", "")
+184-    if not command or not HINT.search(command):
+185-        return 0
+186-    why = refusal(command, os.path.realpath(payload.get("cwd") or os.getcwd()))
+187-    if why:
+188-        print("Blocked: %s." % why, file=sys.stderr)
+189-        return 2
+190-    return 0
+191-
+192-
+193-if __name__ == "__main__":
+    except Exception as err:
+        print("Blocked: the commit message check raised %s." % type(err).__name__, file=sys.stderr)
+        sys.exit(2)
+== no_agent_attribution
+403:def main():
+404-    payload = json.load(sys.stdin, strict=False)
+405-    command = payload.get("tool_input", {}).get("command", "")
+406-    if not command or not HINT.search(command):
+407-        return 0
+408-    why = refusal(command, os.path.realpath(payload.get("cwd") or os.getcwd()))
+409-    if why:
+410-        print("Blocked: %s. No agent name or attribution goes into a commit, PR or comment." % why, file=sys.stderr)
+411-        return 2
+412-    return 0
+413-
+414-
+415-if __name__ == "__main__":
+    except Exception as err:
+        print("Blocked: the attribution check raised %s." % type(err).__name__, file=sys.stderr)
+        sys.exit(2)
+== merge_guard
+494:def main():
+495-    payload = json.load(sys.stdin)
+496-    command = payload.get("tool_input", {}).get("command", "")
+497-    if not command or not parse.HINT.search(command):
+498-        return 0
+499-    cwd = os.path.realpath(payload.get("cwd") or os.getcwd())
+500-    try:
+501-        why, prs = scan(parse.tokens_of(command), cwd)
+502-        if why:
+503-            print(f"Blocked merge: {why}.", file=sys.stderr)
+504-            return 2
+505-        for ref, where in prs:
+506-            code = decide({"cwd": where}, ref)
+
+if __name__ == "__main__":
+    sys.exit(main())
+== coderabbit_guard
+65:def main():
+66-    try:
+67-        payload = json.load(sys.stdin)
+68-        command = payload["tool_input"]["command"]
+69-        assert isinstance(command, str)
+70-    except (ValueError, KeyError, TypeError, AssertionError):
+71-        print("Blocked: coderabbit_guard could not parse the hook input.", file=sys.stderr)
+72-        return 2
+73-    if blocked(command):
+74-        print(REASON, file=sys.stderr)
+75-        return 2
+76-    return 0
+77-
+
+if __name__ == "__main__":
+    sys.exit(main())
+== advisory_guard
+149:def main():
+150-    payload = json.load(sys.stdin, strict=False)
+151-    command = payload.get("tool_input", {}).get("command", "")
+152-    if not command or not HINT.search(command):
+153-        return 0
+154-    why = refusal(command, os.path.realpath(payload.get("cwd") or os.getcwd()))
+155-    if not why:
+156-        return 0
+157-    if why.startswith("unreadable:"):
+158-        print("Blocked: cannot read the issue body file %s; write it in an earlier call." % why[11:], file=sys.stderr)
+159-        return 2
+160-    print(
+161-        "Blocked: this public issue names an exploitable class (%s). File a private draft advisory instead: "
+    except Exception as err:
+        print("Blocked: the advisory check raised %s." % type(err).__name__, file=sys.stderr)
+        sys.exit(2)

@@ -12,12 +12,12 @@ Every build, fix, change or investigation runs through pstack `poteto-mode`. The
 
 | Role | Model | Effort | Does |
 |---|---|---|---|
-| Planner, main session | Opus 5.5 | high | intake, design, plan, reads the final diff |
+| Planner, main session | Opus | high | intake, design, plan, reads the final diff |
 | Advisor | Fable | xhigh | consulted by the planner; sees the whole transcript |
-| Worker (`pstack:poteto-agent`, `swarm` workers) | Sonnet 5.5 | medium | one leaf: edit, test, commit |
-| Reader (`Explore`) | Haiku 5.5 | medium | open files, run commands, graphify queries; edits nothing |
+| Worker (`pstack:poteto-agent`, `swarm` workers) | Sonnet | medium | one leaf: edit, test, commit |
+| Reader (`Explore`) | Haiku | medium | open files, run commands, graphify queries; edits nothing |
 
-Opus does no menial work, Sonnet does no planning, Haiku edits nothing. A role with no line runs on Opus. Model lines live in `rules/pstack-models.md`.
+Opus does no menial work, Sonnet does no planning, Haiku edits nothing. A role with no line runs on Opus. Model names are aliases and always mean the latest release; never write a version number. Model lines live in `rules/pstack-models.md`.
 
 Consult the advisor before committing to a plan, when the same error appears twice, and before marking a long task done. A consult is not a review.
 
