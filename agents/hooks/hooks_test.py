@@ -273,6 +273,12 @@ def test_pstack_route():
     assert prompt("thanks, that works")[1].strip() == ""
     assert prompt("/clear")[1].strip() == ""
     assert "SKILL.md" in prompt("implement a retry in the uploader")[1]
+    assert "SKILL.md" in prompt("Look at the handoff file and continue working on the tasks that we have in the scope.")[1]
+    assert "SKILL.md" in prompt("continue with phase two")[1]
+    assert "SKILL.md" in prompt("resume the session")[1]
+    assert "SKILL.md" in prompt("read the handoff")[1]
+    assert "SKILL.md" in prompt("work on the parser")[1]
+    assert "SKILL.md" in prompt("finish the migration")[1]
     assert prompt("fix the login bug")[0] == 0
 
 
