@@ -11,7 +11,7 @@ import os
 import re
 import sys
 
-INTENT = re.compile(r"\b(fix|build|implement|add|change|refactor|investigate|debug|create|write|update|migrate|optimi[sz]e|rewrite|ship)\b", re.I)
+INTENT = re.compile(r"\b(fix|build|implement|add|change|refactor|investigate|debug|create|write|update|migrate|optimi[sz]e|rewrite|ship|continue|resume|handoff|work on|finish)\b", re.I)
 
 
 def newest_skill(cache):
