@@ -11,6 +11,11 @@ copied file never counts as generated. A high PR passes only when the project
 opts in with `.claude/merge-policy.json` (`{"high_into": "release/"}`), the base
 starts with that prefix and is not main or master, and the card says
 `Highs re-checked: yes`.
+A project whose owner merges on tests instead of reviews lists its base branches
+in the same file, committed at the PR base (`{"tests_only_into": ["develop"]}`).
+Such a PR needs no scorecard, review or file cap: every GitHub check must have
+finished without a failure and at least one must have passed. main and master
+never qualify.
 A commit message in base..head that carries agent attribution refuses the
 merge, and so does a range that cannot be read from the checkout.
 Critical never passes. Exit 2 with the reason on stderr otherwise.
@@ -386,6 +391,41 @@ def high_prefix(cwd):
     return prefix if isinstance(prefix, str) and prefix else None
 
 
+def tests_only(info, cwd):
+    """Return True when the policy committed at the PR base lets its branch merge on tests alone."""
+    name, base = info.get("baseRefName"), info.get("baseRefOid")
+    if name in ("main", "master") or not isinstance(base, str) or not pr_score.FULL_SHA.match(base):
+        return False
+    code, text = git_out(cwd, "show", f"{base}:.claude/merge-policy.json")
+    if code != 0:
+        return False
+    try:
+        policy = json.loads(text)
+    except ValueError:
+        return False
+    names = policy.get("tests_only_into") if isinstance(policy, dict) else None
+    return isinstance(names, list) and name in names
+
+
+def checks_gap(info):
+    """Return the reason the PR's GitHub checks are not green, or None."""
+    rows = info.get("statusCheckRollup")
+    if not isinstance(rows, list) or not rows:
+        return "the PR has no GitHub checks, and this branch merges on checks alone"
+    results = []
+    for row in rows:
+        if not isinstance(row, dict):
+            return "a GitHub check could not be read"
+        if row.get("status") not in (None, "COMPLETED"):
+            return "a GitHub check is still running"
+        results.append(row.get("conclusion") or row.get("state"))
+    if any(r not in ("SUCCESS", "SKIPPED", "NEUTRAL") for r in results):
+        return "a GitHub check has not passed"
+    if "SUCCESS" not in results:
+        return "no GitHub check passed, they were all skipped"
+    return None
+
+
 def unreadable(info, cwd):
     """Return a note naming the PR shas this checkout cannot read, or an empty string.
 
@@ -477,7 +517,7 @@ def refusal(info, prefix=None, cwd=None):
 def decide(payload, ref):
     """Return 0 when the agent may merge the PR, or 2 after printing why it may not."""
     cwd = payload.get("cwd") or os.getcwd()
-    fields = "body,files,changedFiles,labels,baseRefName,headRefOid,baseRefOid,url"
+    fields = "body,files,changedFiles,labels,baseRefName,headRefOid,baseRefOid,url,statusCheckRollup"
     args = [os.environ.get("GH_BIN", "gh"), "pr", "view"] + ([ref] if ref else []) + ["--json", fields]
     p = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
     try:
@@ -487,7 +527,10 @@ def decide(payload, ref):
     if not isinstance(info, dict):
         print("Blocked: could not read the PR to verify its scorecard.", file=sys.stderr)
         return 2
-    why = refusal(info, high_prefix(cwd), cwd) or pr_review_gap(info, cwd)
+    if tests_only(info, cwd):
+        why = checks_gap(info) or attributed_commit(info, cwd)
+    else:
+        why = refusal(info, high_prefix(cwd), cwd) or pr_review_gap(info, cwd)
     if why:
         print(f"Blocked merge: {why}.", file=sys.stderr)
         return 2

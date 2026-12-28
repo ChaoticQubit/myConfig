@@ -397,6 +397,52 @@ def test_merge_guard_high_policy():
     assert merge()[0] == 0
 
 
+def test_merge_guard_tests_only_policy():
+    d = make_repo()
+    git(d, "checkout", "-b", "develop")
+    rev = lambda: subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+    def policy(text):
+        (d / ".claude").mkdir(exist_ok=True)
+        (d / ".claude" / "merge-policy.json").write_text(text)
+        git(d, "add", "-f", ".claude/merge-policy.json")
+        git(d, "commit", "-m", "chore: policy")
+        return rev()
+
+    bare = rev()
+    opted = policy('{"tests_only_into": ["develop", "main"]}')
+    data = d / "pr.json"
+    gh = make_exe(d / "gh", f"cat '{data}'\n")
+    env = {"GH_BIN": gh, "MYCONFIG_ROOT": str(d)}
+    merge = lambda: run("merge_guard.py", {"tool_name": "Bash", "cwd": str(d), "tool_input": {"command": "gh pr merge 12"}}, env)
+    green = [{"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS"}, {"__typename": "StatusContext", "state": "SUCCESS"}]
+
+    def pr(checks, base="develop", sha=opted, head=None):
+        data.write_text(json.dumps({"baseRefName": base, "baseRefOid": sha, "headRefOid": head or sha, "body": "plain",
+            "files": [{"path": f"f{i}", "changeType": "MODIFIED"} for i in range(14)], "changedFiles": 14, "labels": [],
+            "statusCheckRollup": checks}))
+
+    pr(green)
+    assert merge()[0] == 0
+    for bad in ([], None, "green", green + [{"status": "IN_PROGRESS", "conclusion": ""}], green + [{"status": "COMPLETED", "conclusion": "FAILURE"}],
+                green + [{"state": "PENDING"}], [{"status": "COMPLETED", "conclusion": "SKIPPED"}], ["x"]):
+        pr(bad)
+        code, _, err = merge()
+        assert code == 2 and "check" in err, (bad, err)
+    pr(green + [{"status": "COMPLETED", "conclusion": "SKIPPED"}])
+    assert merge()[0] == 0
+    pr(green, base="main")
+    assert merge()[0] == 2
+    pr(green, sha=bare)
+    assert merge()[0] == 2
+    broken = policy("not json")
+    pr(green, sha=broken)
+    assert merge()[0] == 2
+    git(d, "checkout", "-q", opted)
+    git(d, "commit", "--allow-empty", "-m", "feat: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
+    pr(green, head=rev())
+    assert merge()[0] == 2
+
 def test_merge_guard_scorecard_section():
     d = make_repo()
     sha = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
