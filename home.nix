@@ -30,7 +30,7 @@ let
     };
     playwright = {
       command = "/opt/homebrew/bin/npx";
-      args = [ "-y" "@playwright/mcp@latest" "--headless" "--isolated" ];
+      args = [ "-y" "@playwright/mcp@latest" "--headless" "--isolated" "--idle-timeout" "300000" ];
     };
   };
   sharedSkills = builtins.attrNames (
