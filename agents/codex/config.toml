@@ -269,6 +269,9 @@ trust_level = "trusted"
 [projects."/Users/chaoticqubit/CrazyAgent/troupekit"]
 trust_level = "trusted"
 
+[projects."/Users/chaoticqubit/myConfig"]
+trust_level = "trusted"
+
 [hooks.state]
 
 [hooks.state."/Users/chaoticqubit/.codex/hooks.json:session_start:0:0"]
