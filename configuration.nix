@@ -106,6 +106,7 @@
       "claude-code@latest"
       "codex"
       "libracoder/kiri/kiri"
+      "android-studio"
       "antigravity-ide"
       "audacity"
       "azure-cli"
@@ -177,6 +178,7 @@
       "xcodegen"
       "ios-deploy"
       "libimobiledevice"
+      "cocoapods"
       "mas"
     ];
   };
